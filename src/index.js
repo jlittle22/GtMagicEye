@@ -19,6 +19,7 @@ import {
   injectCityReportButton,
   setAuthWarningVisible,
   injectStaleIndicator,
+  removeStaleIndicator,
   setStaleIndicatorState,
   openSettingsPanel,
 } from "./ui/settingsMenu.js";
@@ -40,7 +41,9 @@ import {
   watchTownName,
   setTownIndicatorState,
   watchTownGroupsList,
+  setStaleIndicatorsEnabled,
 } from "./ui/troopIndexer.js";
+import { CURATOR, watchAdvisor } from "./gameAdvisors.js";
 
 const logger = new Logger("main");
 
@@ -359,6 +362,11 @@ export async function fetchCityState(cityId, worldId) {
 const cityStaleness = new Map(); // `${worldId}:${cityId}` -> boolean
 let staleCityCount = 0;
 
+// Whether the staleness UI is currently live — see setStalenessUiEnabled at
+// the bottom of this file. The tally keeps being maintained either way, so
+// it's accurate the moment the UI is allowed back.
+let stalenessUiEnabled = false;
+
 function registerCityStaleness(cityId, worldId, isStale) {
   const key = lastReportCacheKey(cityId, worldId);
   const wasStale = cityStaleness.get(key);
@@ -372,7 +380,9 @@ function registerCityStaleness(cityId, worldId, isStale) {
     staleCityCount -= 1;
   }
 
-  setStaleIndicatorState(cityStaleness.size, staleCityCount);
+  if (stalenessUiEnabled) {
+    setStaleIndicatorState(cityStaleness.size, staleCityCount);
+  }
 }
 
 // Updates everything that should reflect "this city's data is current as
@@ -627,11 +637,48 @@ function isCityKnownStale(cityId) {
   return cityStaleness.get(lastReportCacheKey(cityId, worldId)) === true;
 }
 
+// Flagging towns as needing attention is what Grepolis sells the
+// Administrator (internally "curator") advisor for, so the whole staleness UI
+// only exists while that advisor is actually active on this account: the
+// "N stale cities" tally in the toolbar, the dots stamped into the town group
+// list, and the red dot on the current city's name (plus its "Index needed!"
+// tooltip) and on the Defense-tab index button. Hiring or letting the advisor
+// lapse mid-session flips all of it both ways — nothing waits for a reload.
+//
+// What's left ungated is the indexing itself and the plain "Last indexed:
+// <time>" tooltip, which describes only the city already on screen.
+let townGroupsObserver = null;
+
+function setStalenessUiEnabled(enabled) {
+  if (enabled === stalenessUiEnabled) return;
+  stalenessUiEnabled = enabled;
+
+  // Owns every per-city dot (town name tile, index button) and clears the
+  // town group list's dots when switched off.
+  setStaleIndicatorsEnabled(enabled);
+
+  if (enabled) {
+    injectStaleIndicator();
+    setStaleIndicatorState(cityStaleness.size, staleCityCount);
+    townGroupsObserver = watchTownGroupsList(isCityKnownStale);
+    return;
+  }
+
+  if (townGroupsObserver) {
+    townGroupsObserver.disconnect();
+    townGroupsObserver = null;
+  }
+  removeStaleIndicator();
+}
+
 if (FEATURE_FLAGS.checkCityStaleness) {
-  injectStaleIndicator();
   refreshTownIndicator();
-  watchTownName(refreshTownIndicator);
-  watchTownGroupsList(isCityKnownStale);
+
+  const advisorWatch = watchAdvisor(setStalenessUiEnabled, CURATOR);
+  watchTownName(() => {
+    refreshTownIndicator();
+    advisorWatch.recheck();
+  });
 }
 
 logger.log("loaded");

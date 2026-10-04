@@ -20,6 +20,7 @@ See [`PRIVACY.md`](./PRIVACY.md) for what data is collected and why.
 - [Data model](#data-model)
 - [Auth](#auth)
 - [Repo layout](#repo-layout)
+- [Advisor-gated features](#advisor-gated-features)
 - [Installing the userscript (end users)](#installing-the-userscript-end-users)
 - [Local development](#local-development)
 - [Building & deploying](#building--deploying)
@@ -188,6 +189,7 @@ popup boundary (COOP silently nulls `window.opener` even for a real user-clicked
 │   ├── index.js             Entry point: scraping, auth, report submission
 │   ├── auth.js               Token storage + login popup/poll flow
 │   ├── featureFlags.js
+│   ├── gameAdvisors.js       Reads the game client for whether a premium advisor is active
 │   └── ui/                   Settings menu, town/stale indicators, login prompt
 ├── shared/                 Code shared by the userscript AND the server (zod schemas)
 │   ├── payload.js             CityReport / ReportPayload schemas
@@ -210,6 +212,41 @@ popup boundary (COOP silently nulls `window.opener` even for a real user-clicked
 ├── build-shell.cjs          Generates the installable *.user.js shell (dev + prod)
 ├── config.cjs                Dev/prod host + API base URLs, shared by build.cjs & build-shell.cjs
 └── PRIVACY.md
+```
+
+## Advisor-gated features
+
+Flagging towns as needing attention — and aggregating anything *across* towns — is functionality
+Grepolis sells as the **Administrator** advisor (internally the `curator` premium feature), so it
+may only run while that advisor is actually active on the account. That covers the whole staleness
+UI: the "N stale cities" tally in the GT toolbar, the red dots stamped into the game's town group
+list, and the red dot next to the current city's name (with its "Index needed!" tooltip) and on the
+Defense-tab index button.
+
+Ungated: indexing itself, the GT icon next to the city name, and that icon's plain
+"Last indexed: `<time>`" tooltip — which describes only the city already on screen.
+
+`src/gameAdvisors.js` answers "is this advisor active" by asking the game client itself, in
+strongest-to-weakest order, falling through whenever a source doesn't exist in the running client
+version:
+
+1. `GameDataPremium.isAdvisorActivated('curator')` — the game's own predicate, the same one it
+   uses to decide whether to grant advisor behaviour (older clients: `GameDataPremium.hasCurator()`).
+2. The expiry timestamp on the `Game` object (`Game.premium_features.curator`, or
+   `Game.premium_data.curator` where that's where it lives), compared against the game's
+   server-synced `Timestamp.now()`. Vetoed by `Game.premium_user === false`.
+3. The advisor portrait under the minimap: `.advisor.curator` without the `passive` class.
+
+If none of them can answer, the advisor counts as **inactive** — the gate fails closed, so an
+unreadable game state hides the feature rather than exposing it. State is re-read every 30s and on
+every city switch, so hiring the advisor turns the staleness UI on, and letting it lapse tears the
+tally and every dot back down, without a reload.
+
+To check by hand in the game window's console:
+
+```js
+GameDataPremium.isAdvisorActivated('curator'); // → true/false
+Game.premium_features;                          // → { curator: <unix seconds>, captain: ..., ... }
 ```
 
 ## Installing the userscript (end users)

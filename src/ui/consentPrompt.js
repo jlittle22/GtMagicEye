@@ -46,6 +46,12 @@ export function showConsentPrompt() {
       "text-align:center",
       "min-width:280px",
       "max-width:420px",
+      // The disclosure list below is long enough to outgrow a short viewport
+      // (the game itself is playable at ~700px tall), and the overlay centers
+      // this box rather than scrolling it — so it scrolls itself instead of
+      // pushing the Allow/Decline buttons off-screen.
+      "max-height:calc(100vh - 40px)",
+      "overflow-y:auto",
       "box-sizing:border-box",
     ].join(";");
 
@@ -69,38 +75,77 @@ export function showConsentPrompt() {
       "margin-bottom:12px",
     ].join(";");
     message.textContent =
-      "When you index a city, GT Magic Eye collects the following data:";
+      "When you index a city, GT Magic Eye sends the following to magiceye.grasstouchers.gg:";
     box.appendChild(message);
 
-    const list = document.createElement("ul");
-    list.style.cssText = [
-      "text-align:left",
-      "font-size:12.5px",
-      "line-height:1.5",
-      "margin:0 0 12px",
-      // Injected straight into the Grepolis page with no style isolation —
-      // its own CSS resets list markers, so the "- " prefixes below are the
-      // only bullet that actually shows up; list-style:none makes that
-      // explicit instead of leaving it looking accidental.
-      "padding-left:20px",
-      "list-style:none",
-    ].join(";");
-    for (const item of [
-      "- Troop counts for the city",
-      "- City ID, name, and coordinates",
-      "- Your player and alliance IDs",
+    // Mirrors the report payload field-for-field (shared/payload.js) — if a
+    // field is added there, it belongs here too, spelled out rather than
+    // summarized. The third group in particular covers data about *other*
+    // players, which is why it's called out under its own heading instead of
+    // folded into "troop counts": a defense breakdown names every player
+    // supporting the city, so consenting here means submitting their data too.
+    for (const group of [
+      {
+        heading: "About the city you index",
+        items: [
+          "- Troop counts: the city's own units, and units supporting it",
+          "- City ID, city name, and map coordinates",
+          "- World ID (e.g. us145) and the time the data was observed",
+        ],
+      },
+      {
+        heading: "About you",
+        items: [
+          "- Your in-game player ID and player name",
+          "- Your alliance ID",
+          "- Your GT Magic Eye account and the script version",
+        ],
+      },
+      {
+        heading: "About other players supporting that city",
+        items: [
+          "- The supporting player's in-game ID and player name",
+          "- Their origin town's ID, town name, and map coordinates",
+          "- The support's in-game ID and its troop counts",
+        ],
+      },
     ]) {
-      const li = document.createElement("li");
-      li.textContent = item;
-      list.appendChild(li);
+      const heading = document.createElement("div");
+      heading.textContent = group.heading;
+      heading.style.cssText = [
+        "text-align:left",
+        "font-size:12.5px",
+        "font-weight:600",
+        "margin:0 0 2px",
+      ].join(";");
+      box.appendChild(heading);
+
+      const list = document.createElement("ul");
+      list.style.cssText = [
+        "text-align:left",
+        "font-size:12.5px",
+        "line-height:1.5",
+        "margin:0 0 10px",
+        // Injected straight into the Grepolis page with no style isolation —
+        // its own CSS resets list markers, so the "- " prefixes above are the
+        // only bullet that actually shows up; list-style:none makes that
+        // explicit instead of leaving it looking accidental.
+        "padding-left:20px",
+        "list-style:none",
+      ].join(";");
+      for (const item of group.items) {
+        const li = document.createElement("li");
+        li.textContent = item;
+        list.appendChild(li);
+      }
+      box.appendChild(list);
     }
-    box.appendChild(list);
 
     const note = document.createElement("div");
     note.style.cssText =
       "text-align:left;font-size:12.5px;line-height:1.5;margin-bottom:14px;";
     note.textContent =
-      "This data is only accessible by yourself and admins of any teams you've joined on GT Magic Eye.";
+      "Support details are only available while the city's Agora Defense tab is open; without it, only merged troop totals are sent. This data is only accessible by yourself and admins of any teams you've joined on GT Magic Eye.";
     box.appendChild(note);
 
     const privacyLink = document.createElement("a");

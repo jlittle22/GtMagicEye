@@ -1,6 +1,6 @@
 # Privacy Policy — GT Magic Eye
 
-**Last updated:** 2026-08-30
+**Last updated:** 2026-09-27
 
 GT Magic Eye ("the script", "the tool") is a userscript for the browser game
 Grepolis. This policy explains what data the script collects, why, where it
@@ -27,12 +27,26 @@ self-service sign-up):
 **Report data**, submitted when you index a city:
 - City ID, city name, and coordinates
 - World ID (e.g. `us145`)
-- Your in-game player ID and alliance ID
-- Troop composition (unit counts) for the city, including support troops
-  and, where available, the origin city/player/coordinates of that support
+- Your in-game player ID, player name, and alliance ID
+- Troop composition (unit counts) for the city: its own units, and the
+  units supporting it
 - The time the data was observed
 - Your account identity (so a report can be attributed to the submitting
   user) and the script version
+
+**Data about other players**, included in report data when the city's Agora
+Defense tab is open (which is what exposes the per-garrison breakdown — if
+it isn't open, only merged troop totals are sent). For each garrison
+supporting the indexed city, this is:
+- The supporting player's in-game player ID and player name
+- The origin town's ID, town name, and map coordinates
+- The support's in-game ID and its troop composition
+
+These are other players (typically your own alliance members), not you. They
+are not asked for consent, and the information is the same information the
+game already shows you in that city's Defense tab; we collect it because a
+garrison's origin is what makes defensive intel actionable. If you are one
+of those players and want your data removed, email the address below.
 
 **IP address**: like any web request, your IP address is visible to our
 server as part of the HTTP connection. We don't store it alongside your

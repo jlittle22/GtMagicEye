@@ -425,6 +425,16 @@ export function injectStaleIndicator() {
   setStaleIndicatorState(0, 0);
 }
 
+// Counterpart to injectStaleIndicator: removed rather than hidden, same
+// reasoning as setAuthWarningVisible — a hidden indicator would keep its
+// flex space in the toolbar. Called when the Administrator advisor isn't
+// active (see index.js), so the cross-town count disappears entirely
+// instead of lingering at its last value.
+export function removeStaleIndicator() {
+  const el = document.getElementById(STALE_INDICATOR_ID);
+  if (el) el.remove();
+}
+
 // Three states: nothing checked yet this session (yellow, prompts the user
 // to go look at cities), everything checked so far is fresh (green), or at
 // least one checked city is stale (red) — checkedCount is what tells "no

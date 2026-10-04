@@ -142,6 +142,32 @@ function staleDotId(buttonId) {
 // building, closing that gap.
 let lastKnownIsStale = false;
 
+// The last report time setTownIndicatorState was given, kept alongside it so
+// the indicators can be re-rendered from scratch (dot + tooltip) when the
+// gate below flips, without waiting for the next city switch to supply it
+// again.
+let lastKnownReportedAt = null;
+
+// Every red "this city needs indexing" dot — the one on the town name tile,
+// the one on the Defense-tab index button, and the ones in the town group
+// list — only renders while the Administrator advisor is active, since
+// flagging towns as needing attention is what that advisor is sold for (see
+// setStalenessUiEnabled in index.js). Defaults to off: the gate fails closed,
+// so nothing shows until the advisor has actually been confirmed active.
+let staleIndicatorsEnabled = false;
+
+// Flipping this re-renders the current city's indicators in place rather
+// than waiting for the next staleness check, and tears down the town group
+// list's dots on the way out — the staleness state itself is kept, so turning
+// it back on restores what's already known.
+export function setStaleIndicatorsEnabled(enabled) {
+  if (enabled === staleIndicatorsEnabled) return;
+  staleIndicatorsEnabled = enabled;
+
+  applyTownIndicatorState();
+  if (!enabled) clearStaleDots();
+}
+
 // Single source for what a "stale" dot looks like — every red dot in the
 // script (town name tile, Defense-tab index button, per-row city list
 // entries) is built from this, so they can never silently drift apart in
@@ -473,7 +499,10 @@ function ensureButtonAt(selector, buttonId, onClick, options = {}) {
   container.appendChild(buildButton(buttonId, onClick, options.positionStyle));
 
   const dot = document.getElementById(staleDotId(buttonId));
-  if (dot) dot.style.display = lastKnownIsStale ? "block" : "none";
+  if (dot) {
+    dot.style.display =
+      staleIndicatorsEnabled && lastKnownIsStale ? "block" : "none";
+  }
 }
 
 // Both target elements get re-rendered by the game (city switch for the units
@@ -596,22 +625,36 @@ export function setTownIndicatorState(lastReportedAt) {
     !lastReportedAt ||
     Date.now() - lastReportedAt.getTime() > STALE_THRESHOLD_MS;
   lastKnownIsStale = isStale;
+  lastKnownReportedAt = lastReportedAt;
+
+  applyTownIndicatorState();
+
+  return isStale;
+}
+
+// Renders the current city's indicators from the last known staleness state.
+// Split out of setTownIndicatorState so setStaleIndicatorsEnabled can re-run
+// just the rendering. The "Index needed!" tooltip prefix is gated the same
+// way as the dot — it's the same warning in words, so suppressing one and
+// keeping the other would just move the indicator rather than remove it. The
+// plain "Last indexed" tooltip isn't gated: it describes only the city
+// already on screen, which is the indexing feature itself.
+function applyTownIndicatorState() {
+  const showStale = staleIndicatorsEnabled && lastKnownIsStale;
 
   const wrap = document.getElementById(TOWN_INDICATOR_ID);
   if (wrap) {
     const dot = document.getElementById(TOWN_INDICATOR_DOT_ID);
-    if (dot) dot.style.display = isStale ? "block" : "none";
+    if (dot) dot.style.display = showStale ? "block" : "none";
 
-    const baseTitle = lastReportedAt
-      ? `Last indexed: ${formatNewYorkTimestamp(lastReportedAt)} (server time)`
+    const baseTitle = lastKnownReportedAt
+      ? `Last indexed: ${formatNewYorkTimestamp(lastKnownReportedAt)} (server time)`
       : "Never indexed";
-    wrap.title = isStale ? `Index needed! ${baseTitle}` : baseTitle;
+    wrap.title = showStale ? `Index needed! ${baseTitle}` : baseTitle;
   }
 
   const buttonDot = document.getElementById(staleDotId(DEFENSE_BUTTON_ID));
-  if (buttonDot) buttonDot.style.display = isStale ? "block" : "none";
-
-  return isStale;
+  if (buttonDot) buttonDot.style.display = showStale ? "block" : "none";
 }
 
 // .town_name's text is swapped out (not just mutated) whenever the game
@@ -670,6 +713,18 @@ function stampStaleDots(isStale) {
       existingDot.remove();
     }
   });
+}
+
+// Drops every dot this module stamped into the town group list, for when
+// the feature is switched off mid-session (advisor expired) — the dots are
+// the only users of STALE_DOT_CLASS, so this can't catch the town tile's or
+// the index button's dot, which are addressed by id and handled by
+// applyTownIndicatorState instead. Not exported: setStaleIndicatorsEnabled
+// is the one entry point for turning the indicators off.
+function clearStaleDots() {
+  document
+    .querySelectorAll(`.${STALE_DOT_CLASS}`)
+    .forEach((dot) => dot.remove());
 }
 
 // isStale(cityId) -> boolean, supplied by the caller since staleness state
