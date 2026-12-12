@@ -32,12 +32,16 @@ const target = isDev ? "dev" : isStaging ? "staging" : "prod";
 // obfuscation step.
 const obfuscate = process.argv.includes("--obfuscate");
 
+/** @type {import("javascript-obfuscator").ObfuscatorOptions} */
 const OBFUSCATOR_OPTIONS = {
   compact: true,
   identifierNamesGenerator: "hexadecimal",
   stringArray: true,
   stringArrayEncoding: ["base64"],
   stringArrayThreshold: 0.75,
+  // Don't double-base64-encode embedded PNG data URLs (saves ~12 KB and
+  // keeps obfuscated output size deterministic across runs).
+  reservedStrings: ["^data:image/"],
   // Deliberately off: control-flow flattening / dead code injection / self
   // defending / debug protection meaningfully bloat the bundle and add
   // runtime overhead, and self-defending code in particular risks visibly
@@ -55,6 +59,7 @@ async function build() {
   const ctx = await esbuild.context({
     entryPoints: ["src/index.js"],
     bundle: true,
+    minify: !isDev,
     outfile: "dist/grass-touchers.js",
     format: "iife",
     target: "es2020",

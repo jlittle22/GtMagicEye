@@ -103,6 +103,11 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
 // only as a supporter in another player's city report are projected down to
 // ONLY the requester's own supportDetails records — never exposing the city
 // owner's native troops, account identity, or other supporters' garrisons.
+/**
+ * @param {import("mongodb").Db} db
+ * @param {string} worldId
+ * @param {{ playerId?: number, playerName?: string }} [options]
+ */
 export async function exportPlayerData(db, worldId, { playerId, playerName } = {}) {
   const hasId = Number.isInteger(playerId);
   const nameRegex =

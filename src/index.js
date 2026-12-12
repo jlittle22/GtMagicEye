@@ -49,6 +49,7 @@ import {
 import { CURATOR, watchAdvisor } from "./gameAdvisors.js";
 
 const logger = new Logger("main");
+const bootStartMs = typeof performance !== "undefined" ? performance.now() : 0;
 
 // __API_BASE__ is injected at build time from config.cjs (see build.cjs).
 const API_BASE = __API_BASE__;
@@ -224,7 +225,7 @@ function hasCurrentTokenShape(token) {
   return !!payload && "consentedAt" in payload && "consentedPolicyVersion" in payload;
 }
 
-async function authenticatedFetch(makeRequest) {
+export async function authenticatedFetch(makeRequest) {
   // A decline is scoped to this session (see setDeclinedConsentThisSession)
   // and means the script is fully disabled until a new one starts — no
   // requests at all, not even a login check, rather than re-prompting.
@@ -710,6 +711,20 @@ if (FEATURE_FLAGS.checkCityStaleness) {
     refreshTownIndicator();
     advisorWatch.recheck();
   });
+}
+
+if (typeof window !== "undefined" && window.__GTME_PERF__) {
+  if (window.__GTME_PERF__ === true) {
+    window.__GTME_PERF__ = {
+      observerCallbacks: 0,
+      observerFlushes: 0,
+      scrapeCount: 0,
+      lastScrapeMs: 0,
+      scrapeSamplesMs: [],
+    };
+  }
+  window.__GTME_PERF__.bootMs =
+    typeof performance !== "undefined" ? performance.now() - bootStartMs : 0;
 }
 
 logger.log("loaded");

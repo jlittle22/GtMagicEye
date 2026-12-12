@@ -1,0 +1,45 @@
+<div id="place_defense">
+  <div id="defense_header">
+    <span>Troops in this city</span>
+  </div>
+  <ul class="game_list" style="min-height: 220px; max-height: 320px;">
+    <!-- Merged total row that Grepolis renders at top; must be ignored by readCityDefenseBreakdown -->
+    <li id="support_units" class="place_units">
+      <div class="place_unit" data-unit_id="sword" data-unit_count="999"></div>
+      <div class="place_unit" data-unit_id="bireme" data-unit_count="999"></div>
+    </li>
+
+    <!-- Native city troops -->
+    <li id="native_units_101" class="place_units">
+      <div class="place_unit" data-unit_id="sword" data-unit_count="120"></div>
+      <div class="place_unit" data-unit_id="archer" data-unit_count="85"></div>
+    </li>
+
+    <!-- Support garrison #1: valid base64 town + player hashes -->
+    <!-- town: {"id":1661,"ix":449,"iy":514,"tp":"town","name":"Integrated Circuit"} -->
+    <!-- player: {"id":5001,"tp":"player","name":"AllyOne"} -->
+    <li id="support_units_77001" class="place_units support_units_from_other_town">
+      <a class="gp_town_link" href="#eyJpZCI6MTY2MSwiaXgiOjQ0OSwiaXkiOjUxNCwidHAiOiJ0b3duIiwibmFtZSI6IkludGVncmF0ZWQgQ2lyY3VpdCJ9">Integrated Circuit</a>
+      <a class="gp_player_link" href="#eyJpZCI6NTAwMSwidHAiOiJwbGF5ZXIiLCJuYW1lIjoiQWxseU9uZSJ9">AllyOne</a>
+      <div class="place_unit" data-unit_id="bireme" data-unit_count="25"></div>
+      <div class="place_unit" data-unit_id="sword" data-unit_count="30"></div>
+    </li>
+
+    <!-- Support garrison #2: second supporting player -->
+    <!-- town: {"id":2202,"ix":452,"iy":519,"tp":"town","name":"Shield Wall"} -->
+    <!-- player: {"id":5002,"tp":"player","name":"AllyTwo"} -->
+    <li id="support_units_77002" class="place_units support_units_from_other_town">
+      <a class="gp_town_link" href="#eyJpZCI6MjIwMiwiaXgiOjQ1MiwiaXkiOjUxOSwidHAiOiJ0b3duIiwibmFtZSI6IlNoaWVsZCBXYWxsIn0=">Shield Wall</a>
+      <a class="gp_player_link" href="#eyJpZCI6NTAwMiwidHAiOiJwbGF5ZXIiLCJuYW1lIjoiQWxseVR3byJ9">AllyTwo</a>
+      <div class="place_unit" data-unit_id="bireme" data-unit_count="15"></div>
+      <div class="place_unit" data-unit_id="pegasus" data-unit_count="10"></div>
+    </li>
+
+    <!-- Support garrison #3: malformed hashes should not throw -->
+    <li id="support_units_notanid" class="place_units support_units_from_other_town">
+      <a class="gp_town_link" href="#!!!not-valid-base64!!!">Broken Town</a>
+      <a class="gp_player_link" href="no-hash-prefix">Broken Player</a>
+      <div class="place_unit" data-unit_id="hoplite" data-unit_count="5"></div>
+    </li>
+  </ul>
+</div>

@@ -282,12 +282,17 @@ side by side.
 > `localhost:8080`, use that IP instead. It's recomputed on every build; check `devApiBase` in
 > `config.cjs`'s output, or `ip addr show eth0` inside WSL, if it drifts after a restart.
 
-## Building & deploying
+## Building, verifying & deploying
 
 ```bash
-npm run build              # esbuild bundle + shell scripts + privacy HTML, all in one
-npm run deploy              # gcloud run deploy --source . (single Cloud Run service)
+npm run verify              # typecheck + lint + unit/integration/build/deploy-sync tests + build
+npm run build:obfuscated    # obfuscated userscript bundle
+npm run test:browser        # headless Chromium Grepolis E2E (plain + obfuscated) & static pages
+.agents/skills/perf-health/scripts/check-perf.sh --local --strict  # browser + API + DB perf probe
+./deploy staging            # synchronized Cloud Run deploy (or `./deploy --vote-deploy` in parallel)
 ```
+
+See [`AGENTS.md`](./AGENTS.md) for repository invariants, [`docs/sdlc/WORKFLOW.md`](./docs/sdlc/WORKFLOW.md) for the staged SDLC process, [`docs/sdlc/DEPLOY_SYNC.md`](./docs/sdlc/DEPLOY_SYNC.md) for multi-agent deploy coordination, and [`docs/perf/PERFORMANCE_BUDGETS.md`](./docs/perf/PERFORMANCE_BUDGETS.md) for performance budgets.
 
 `npm run build` (and Cloud Run's own `gcp-build` step, which runs the same three commands) produces:
 

@@ -1,0 +1,23 @@
+{
+  "updatedAt": "2026-12-12T23:10:58.540Z",
+  "score": 98,
+  "metrics": {
+    "rawBundleKb": 137.87,
+    "obfBundleKb": 243.93,
+    "bootMs": 7.7,
+    "mutationBurstJsMs": 3,
+    "longTasks": 0,
+    "scrapeP95Ms": 0.4,
+    "uiLatencyP95Ms": 18.7,
+    "detachedNodeDelta": 0,
+    "heapGrowthMb": 0.03,
+    "apiSingleP95Ms": 5.42,
+    "apiBatch50P95Ms": 13.14,
+    "apiLastP95Ms": 2.31,
+    "collscanCount": 0,
+    "maxSelectivity": 1,
+    "coldStartMs": 626.49,
+    "sessionCountAfterFlood": 1000,
+    "errorCount": 0
+  }
+}

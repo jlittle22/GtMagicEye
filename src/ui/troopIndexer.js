@@ -6,19 +6,112 @@ const UNIT_BOX_SELECTOR = ".nui_units_box";
 const DEFENSE_HEADER_SELECTOR = "#defense_header";
 const DEFENSE_BUTTON_ID = "gt-index-troops-btn-defense";
 
+// Lightweight probe instrumentation gated behind `window.__GTME_PERF__` —
+// zero allocations or performance.mark overhead during normal Grepolis play.
+function getPerfTracker() {
+  if (typeof window === "undefined" || !window.__GTME_PERF__) return null;
+  if (window.__GTME_PERF__ === true) {
+    window.__GTME_PERF__ = {
+      observerCallbacks: 0,
+      observerFlushes: 0,
+      scrapeCount: 0,
+      lastScrapeMs: 0,
+      scrapeSamplesMs: [],
+    };
+  }
+  return window.__GTME_PERF__;
+}
+
+function recordScrapeTiming(startMs) {
+  const perf = getPerfTracker();
+  if (!perf) return;
+  const elapsed = performance.now() - startMs;
+  perf.scrapeCount += 1;
+  perf.lastScrapeMs = elapsed;
+  perf.scrapeSamplesMs.push(elapsed);
+  if (perf.scrapeSamplesMs.length > 200) {
+    perf.scrapeSamplesMs.shift();
+  }
+}
+
+// Coalesces bursty document.body MutationObserver notifications to at most one
+// DOM read per animation frame (falling back to microtask when rAF is absent)
+// and cancels any pending flush on disconnect().
+function createCoalescedObserver(run) {
+  let scheduled = false;
+  let rafId = null;
+  let disconnected = false;
+
+  const flush = () => {
+    scheduled = false;
+    rafId = null;
+    if (disconnected) return;
+    const perf = getPerfTracker();
+    if (perf) {
+      perf.observerFlushes += 1;
+      performance.mark?.("gtme:observer-flush-start");
+    }
+    run();
+    if (perf) {
+      performance.mark?.("gtme:observer-flush-end");
+      try {
+        performance.measure?.(
+          "gtme:observer-flush",
+          "gtme:observer-flush-start",
+          "gtme:observer-flush-end",
+        );
+      } catch {
+        // ignore missing mark in stripped environments
+      }
+    }
+  };
+
+  const observer = new MutationObserver(() => {
+    const perf = getPerfTracker();
+    if (perf) perf.observerCallbacks += 1;
+    if (scheduled || disconnected) return;
+    scheduled = true;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      rafId = window.requestAnimationFrame(flush);
+    } else {
+      queueMicrotask(flush);
+    }
+  });
+
+  const originalDisconnect = observer.disconnect.bind(observer);
+  observer.disconnect = () => {
+    disconnected = true;
+    scheduled = false;
+    if (
+      rafId !== null &&
+      typeof window !== "undefined" &&
+      typeof window.cancelAnimationFrame === "function"
+    ) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    originalDisconnect();
+  };
+
+  return observer;
+}
+
 export function readCurrentCityTroops() {
+  const perf = getPerfTracker();
+  const startMs = perf ? performance.now() : 0;
   const box = document.querySelector(UNIT_BOX_SELECTOR);
   if (!box) return null;
 
   const troops = {};
   box.querySelectorAll(".unit_icon40x40.unit[data-type]").forEach((el) => {
-    const type = el.dataset.type;
+    const type = el.getAttribute("data-type");
     const valueEl = el.querySelector(".value");
-    const count = valueEl ? parseInt(valueEl.textContent, 10) : NaN;
+    const count = valueEl ? parseInt(valueEl.textContent || "", 10) : NaN;
     if (type && Number.isFinite(count)) {
       troops[type] = count;
     }
   });
+  if (perf) recordScrapeTiming(startMs);
   return troops;
 }
 
@@ -46,7 +139,7 @@ const DEFENSE_BOX_SELECTOR = "#place_defense";
 // The town/player links in the Defense tab encode their data as base64 JSON
 // in the href, e.g. #eyJpZCI6MTY2MSwiaXgiOjQ0OSwiaXkiOjUxNCwidHAiOiJ0b3duIiwibmFtZSI6IkludGVncmF0ZWQgQ2lyY3VpdCJ9
 // -> {"id":1661,"ix":449,"iy":514,"tp":"town","name":"Integrated Circuit"}
-function decodeHashPayload(href) {
+export function decodeHashPayload(href) {
   if (!href || !href.startsWith("#")) return null;
   try {
     return JSON.parse(atob(href.slice(1)));
@@ -79,6 +172,8 @@ function mergeCounts(target, source) {
 // dialog created on open, removed on close) — returns null if it isn't, so
 // the caller can fall back.
 export function readCityDefenseBreakdown() {
+  const perf = getPerfTracker();
+  const startMs = perf ? performance.now() : 0;
   const box = document.querySelector(DEFENSE_BOX_SELECTOR);
   if (!box) return null;
 
@@ -123,6 +218,7 @@ export function readCityDefenseBreakdown() {
     });
   });
 
+  if (perf) recordScrapeTiming(startMs);
   return { native, support, supportDetails };
 }
 
@@ -509,10 +605,9 @@ function ensureButtonAt(selector, buttonId, onClick, options = {}) {
 // box, window reopen for the defense header), wiping our button along with
 // them. Watching and re-injecting is more resilient than inject-on-load.
 function watchAndInject(selector, buttonId, onClick, options) {
-  ensureButtonAt(selector, buttonId, onClick, options);
-  const observer = new MutationObserver(() =>
-    ensureButtonAt(selector, buttonId, onClick, options),
-  );
+  const run = () => ensureButtonAt(selector, buttonId, onClick, options);
+  run();
+  const observer = createCoalescedObserver(run);
   observer.observe(document.body, { childList: true, subtree: true });
   return observer;
 }
@@ -700,7 +795,7 @@ function stampStaleDots(isStale) {
   if (!list) return;
 
   list.querySelectorAll(TOWN_GROUP_ITEM_SELECTOR).forEach((item) => {
-    const cityId = parseInt(item.dataset.townid, 10);
+    const cityId = parseInt(item.getAttribute("data-townid") || "", 10);
     const nameEl = item.querySelector(".town_name");
     if (!Number.isFinite(cityId) || !nameEl) return;
 
@@ -735,7 +830,7 @@ function clearStaleDots() {
 export function watchTownGroupsList(isStale) {
   const run = () => stampStaleDots(isStale);
   run();
-  const observer = new MutationObserver(run);
+  const observer = createCoalescedObserver(run);
   observer.observe(document.body, { childList: true, subtree: true });
   return observer;
 }

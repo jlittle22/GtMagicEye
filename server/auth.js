@@ -5,6 +5,15 @@ import { UserDocument } from './database/userDocument.js';
 
 const SALT_ROUNDS = 10;
 
+/**
+ * @param {string} message
+ * @param {number} status
+ * @returns {Error & { status: number }}
+ */
+function httpError(message, status) {
+  return Object.assign(new Error(message), { status });
+}
+
 // Explicit allowlist (not a spread-minus-passwordHash): keeps any future
 // sensitive field off the JWT by default, and covers documents created
 // before a field like `approvedAt` existed, which won't have it stored at
@@ -33,9 +42,7 @@ export async function registerUser(username, password) {
 
   const existing = await users.findOne({ username });
   if (existing) {
-    const err = new Error('username already taken');
-    err.status = 409;
-    throw err;
+    throw httpError('username already taken', 409);
   }
 
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
@@ -48,18 +55,14 @@ export async function loginUser(username, password) {
 
   const user = await users.findOne({ username });
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-    const err = new Error('invalid credentials');
-    err.status = 401;
-    throw err;
+    throw httpError('invalid credentials', 401);
   }
 
   // Checked after the password compare (not before) so a wrong-password
   // attempt on a banned username still just gets "invalid credentials",
   // not a signal that the account exists and is banned.
   if (user.bannedSince) {
-    const err = new Error('account banned');
-    err.status = 403;
-    throw err;
+    throw httpError('account banned', 403);
   }
 
   await users.updateOne({ _id: user._id }, { $set: { lastLoggedInAt: new Date() } });

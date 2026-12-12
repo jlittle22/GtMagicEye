@@ -17,6 +17,7 @@ function promptVisible(query) {
 // is never passed as a CLI arg so it doesn't land in shell history either.
 function promptHidden(query) {
   return new Promise((resolve) => {
+    /** @type {any} */
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl._writeToOutput = (chunk) => {
       rl.output.write(rl.stdoutMuted ? '*' : chunk);

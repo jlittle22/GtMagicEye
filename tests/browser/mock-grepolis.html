@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Grepolis Mock Harness (us145)</title>
+    <style>
+      body {
+        margin: 0;
+        background: #18232d;
+        color: #eee;
+        font: 13px sans-serif;
+        min-height: 100vh;
+      }
+      .ui_header {
+        background: #233443;
+        padding: 10px 16px;
+        border-bottom: 1px solid #3c5469;
+        display: flex;
+        justify-content: center;
+      }
+      .town_name_area .caption {
+        display: inline-flex;
+        align-items: center;
+        font-weight: 700;
+        font-size: 16px;
+      }
+      .game_layout {
+        display: grid;
+        grid-template-columns: 240px 1fr 220px;
+        gap: 16px;
+        padding: 16px;
+      }
+      .panel {
+        background: #202f3d;
+        border: 1px solid #354a5d;
+        border-radius: 6px;
+        padding: 12px;
+      }
+      .nui_units_box {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .unit_icon40x40 {
+        width: 40px;
+        height: 40px;
+        background: #2c4154;
+        border: 1px solid #486680;
+        display: flex;
+        align-items: flex-end;
+        justify-content: flex-end;
+        padding: 2px 4px;
+        box-sizing: border-box;
+        font-weight: 700;
+      }
+      #place_defense {
+        background: #202f3d;
+        border: 1px solid #3c5469;
+        border-radius: 6px;
+        padding: 10px;
+      }
+      #defense_header {
+        padding: 4px 8px;
+        background: #2a3e50;
+        margin-bottom: 8px;
+      }
+      .game_list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        overflow-y: auto;
+      }
+      .place_units {
+        padding: 6px;
+        border-bottom: 1px solid #32485c;
+      }
+      .minimap_advisors {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .advisor {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: #8bc948;
+      }
+      .advisor.passive {
+        background: #555;
+      }
+      .ui-dialog {
+        position: fixed;
+        top: 90px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #233443;
+        border: 1px solid #8bc948;
+        border-radius: 6px;
+        padding: 10px;
+        z-index: 9000;
+      }
+      .ui-dialog-title {
+        font-weight: 700;
+        margin-bottom: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="ui_header">
+      <div class="town_name_area">
+        <div class="caption">
+          <div class="town_name">01. Thermopylae</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="game_layout">
+      <div class="panel">
+        <div class="minimap_advisors">
+          <div class="advisor curator passive" title="Administrator"></div>
+        </div>
+        <h4>Town Groups</h4>
+        <div id="town_groups_list">
+          <div class="town_group_town" data-townid="101"><span class="town_name">01. Thermopylae</span></div>
+          <div class="town_group_town" data-townid="102"><span class="town_name">02. Sparta</span></div>
+          <div class="town_group_town" data-townid="103"><span class="town_name">03. Athens</span></div>
+        </div>
+      </div>
+
+      <div id="dialog_host"></div>
+
+      <div class="panel">
+        <h4>Units in City</h4>
+        <div class="nui_units_box">
+          <div class="unit_icon40x40 unit" data-type="sword"><span class="value">120</span></div>
+          <div class="unit_icon40x40 unit" data-type="archer"><span class="value">85</span></div>
+          <div class="unit_icon40x40 unit" data-type="bireme"><span class="value">40</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="gp_windows_root"></div>
+
+    <script>
+      window.Game = {
+        townId: 101,
+        player_id: 500,
+        player_name: "Leonidas",
+        alliance_id: 77,
+        premium_user: true,
+        premium_features: {},
+      };
+
+      window.Timestamp = {
+        now: function () {
+          return Math.floor(Date.now() / 1000);
+        },
+      };
+
+      window.GameDataPremium = {
+        _curator: false,
+        isAdvisorActivated: function (slug) {
+          return slug === "curator" ? Boolean(this._curator) : false;
+        },
+      };
+
+      window.GPWindowMgr = {
+        TYPE_DIALOG: "dialog",
+        Create: function (_type, title) {
+          var root = document.getElementById("gp_windows_root");
+          var dlg = document.createElement("div");
+          dlg.className = "ui-dialog";
+          var titleEl = document.createElement("div");
+          titleEl.className = "ui-dialog-title";
+          titleEl.textContent = title;
+          var contentEl = document.createElement("div");
+          contentEl.className = "ui-dialog-content";
+          dlg.appendChild(titleEl);
+          dlg.appendChild(contentEl);
+          root.appendChild(dlg);
+          return {
+            _el: dlg,
+            setWidth: function (w) {
+              dlg.style.width = w + "px";
+            },
+            setHeight: function (h) {
+              dlg.style.minHeight = h + "px";
+            },
+            setContent: function (html) {
+              contentEl.innerHTML = html;
+            },
+          };
+        },
+      };
+
+      window.__MOCK_GREPOLIS__ = {
+        encodeHash: function (obj) {
+          return "#" + btoa(JSON.stringify(obj));
+        },
+        openDefenseTab: function (supportCount) {
+          var count = typeof supportCount === "number" ? supportCount : 2;
+          var host = document.getElementById("dialog_host");
+          var rows = [
+            '<li id="support_units" class="place_units">' +
+              '<div class="place_unit" data-unit_id="sword" data-unit_count="999"></div>' +
+            "</li>",
+            '<li id="native_units_' + window.Game.townId + '" class="place_units">' +
+              '<div class="place_unit" data-unit_id="sword" data-unit_count="120"></div>' +
+              '<div class="place_unit" data-unit_id="archer" data-unit_count="85"></div>' +
+            "</li>",
+          ];
+          for (var i = 0; i < count; i++) {
+            var townHref = this.encodeHash({
+              id: 2000 + i,
+              ix: 440 + i,
+              iy: 510 + i,
+              tp: "town",
+              name: "Ally Town " + i,
+            });
+            var playerHref = this.encodeHash({
+              id: 6000 + i,
+              tp: "player",
+              name: "AllyPlayer" + i,
+            });
+            rows.push(
+              '<li id="support_units_' + (88000 + i) + '" class="place_units support_units_from_other_town">' +
+                '<a class="gp_town_link" href="' + townHref + '">Ally Town ' + i + "</a>" +
+                '<a class="gp_player_link" href="' + playerHref + '">AllyPlayer' + i + "</a>" +
+                '<div class="place_unit" data-unit_id="bireme" data-unit_count="' + (10 + i) + '"></div>' +
+                '<div class="place_unit" data-unit_id="sword" data-unit_count="' + (20 + i) + '"></div>' +
+              "</li>"
+            );
+          }
+          host.innerHTML =
+            '<div id="place_defense">' +
+              '<div id="defense_header"><span>Troops in this city</span></div>' +
+              '<ul class="game_list" style="min-height: 220px; max-height: 320px;">' +
+                rows.join("") +
+              "</ul>" +
+            "</div>";
+        },
+        closeDefenseTab: function () {
+          document.getElementById("dialog_host").innerHTML = "";
+        },
+        closeAllDialogs: function () {
+          document.getElementById("gp_windows_root").innerHTML = "";
+        },
+        switchCity: function (townId, townName, troops) {
+          window.Game.townId = townId;
+          var nameEl = document.querySelector(".town_name_area .town_name");
+          if (nameEl) nameEl.textContent = townName;
+          if (troops) {
+            var box = document.querySelector(".nui_units_box");
+            if (box) {
+              box.innerHTML = Object.entries(troops)
+                .map(function (entry) {
+                  return (
+                    '<div class="unit_icon40x40 unit" data-type="' +
+                    entry[0] +
+                    '"><span class="value">' +
+                    entry[1] +
+                    "</span></div>"
+                  );
+                })
+                .join("");
+            }
+          }
+        },
+        setCurator: function (active) {
+          window.GameDataPremium._curator = Boolean(active);
+          var portrait = document.querySelector(".advisor.curator");
+          if (portrait) {
+            portrait.classList.toggle("passive", !active);
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

@@ -13,6 +13,11 @@ export const CURATOR = "curator";
 // readable here, the same way index.js already reads window.Game.townId.
 // They're still read defensively: a userscript loading before/alongside the
 // game's bootstrap can see a half-initialized window.
+/**
+ * @template {keyof Window} K
+ * @param {K} name
+ * @returns {Window[K] | undefined}
+ */
 function readGlobal(name) {
   try {
     return window[name];

@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "types": ["node"]
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "src/**/*.js",
+    "server/**/*.js",
+    "shared/**/*.js",
+    "scripts/**/*.js",
+    "scripts/**/*.mjs",
+    "build.cjs",
+    "build-shell.cjs",
+    "build-privacy.cjs",
+    "config.cjs"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".agents/worktrees"
+  ]
+}

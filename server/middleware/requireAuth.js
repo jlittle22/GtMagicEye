@@ -29,7 +29,7 @@ async function authenticate(req, res) {
     // confusing 400 downstream — 401 is what triggers the client's existing
     // re-login flow.
     user = ReportSubmitterDocument.parse(decoded);
-  } catch (err) {
+  } catch (_err) {
     res.status(401).json({ error: 'invalid or expired token' });
     return null;
   }
@@ -42,7 +42,7 @@ async function authenticate(req, res) {
         { _id: new ObjectId(user._id) },
         { projection: { bannedSince: 1, consentedAt: 1, consentedPolicyVersion: 1 } }
       );
-  } catch (err) {
+  } catch (_err) {
     res.status(500).json({ error: 'failed to verify account status' });
     return null;
   }
