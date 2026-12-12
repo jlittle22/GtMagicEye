@@ -15,7 +15,7 @@ GT Magic Eye is an independent, community-built tool. It is **not affiliated wit
 
 The data controller responsible for processing personal data through GT Magic Eye is:
 
-- **Controller:** JSNL Solutions LLC (operating GT Magic Eye / "Grass Touchers") ("we", "us")
+- **Controller:** JSNL Solutions LLC (California LLC, Entity No. `202464013138`; operating GT Magic Eye / "Grass Touchers") ("we", "us")
 - **Postal address:** 2108 N St Ste N, Sacramento, CA 95816, United States
 - **Privacy email:** [hi@grasstouchers.gg](mailto:hi@grasstouchers.gg)
 
@@ -184,6 +184,6 @@ We do **not** treat continued use of the script as automatic acceptance of mater
 
 For privacy questions, data subject requests (access, correction, deletion, restriction, objection, portability), or concerns:
 
-- **Controller:** JSNL Solutions LLC
+- **Controller:** JSNL Solutions LLC (California LLC, Entity No. `202464013138`)
 - **Email:** [hi@grasstouchers.gg](mailto:hi@grasstouchers.gg)
 - **Postal address:** 2108 N St Ste N, Sacramento, CA 95816, United States
