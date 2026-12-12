@@ -86,11 +86,13 @@ sequenceDiagram
     S-->>U: 204 No Content
 ```
 
-`reports` is an **append-only log** — every observation, kept forever, never mutated. `cityState`
-and `players` are **upserted "current state" projections** derived from it, so a query can ask
-"what does this city look like right now" without replaying history. Both projection writes are
-best-effort (logged, not fatal) since the report itself is already durably persisted by the time
-they run.
+`reports` is an **append-only log** — every observation is immutable and automatically expires
+after 90 days via a MongoDB TTL index (and is purged within 30 days of a world closing). `cityState`
+and `players` are **upserted "current state" projections** derived from it (also carrying a 90-day
+inactivity TTL safety cap), so a query can ask "what does this city look like right now" without
+replaying history. Both projection writes are best-effort (logged, not fatal) since the report itself
+is already durably persisted by the time they run. Non-user players who object under GDPR Art. 21 are
+recorded in `suppressedPlayers` and automatically stripped from `supportDetails` on ingest.
 
 ## Data model
 
@@ -150,6 +152,9 @@ erDiagram
 - **`players`** — one document per `{worldId, playerId}`, keyed on the real Grepolis player id
   (`Game.player_id`, stable across in-game renames). `submittedById` is an optional back-reference
   to a `users` account, for the subset of players who are also tool users.
+- **`suppressedPlayers`** — minimal `{worldId, playerId, suppressedAt}` opt-out list for non-user
+  players who exercised their right to object (GDPR Art. 21); stripped from `supportDetails` on
+  ingest and wiped when the world closes.
 
 ## Auth
 
@@ -191,27 +196,31 @@ popup boundary (COOP silently nulls `window.opener` even for a real user-clicked
 │   ├── featureFlags.js
 │   ├── gameAdvisors.js       Reads the game client for whether a premium advisor is active
 │   └── ui/                   Settings menu, town/stale indicators, login prompt
-├── shared/                 Code shared by the userscript AND the server (zod schemas)
+├── shared/                 Code shared by the userscript AND the server (zod schemas, policy)
 │   ├── payload.js             CityReport / ReportPayload schemas
+│   ├── policy.js              Active policy version, upcoming notice, retention constants
 │   └── reportDedup.js
 ├── server/                 Express API + static hosting (the whole backend, one deployable)
 │   ├── index.js               Routes, report ingestion, Next.js mount
-│   ├── db.js                   Mongo connection + index setup
+│   ├── db.js                   Mongo connection + index/TTL setup
 │   ├── auth.js                  Login/register (bcrypt + JWT)
 │   ├── loginSessions.js
-│   ├── database/                 Zod schema per collection (users/reports/cityState/players)
+│   ├── privacyOps.js           DSAR export/delete, non-user suppression, retention purges
+│   ├── database/                 Zod schema per collection (users/reports/cityState/players/suppressedPlayers)
 │   ├── middleware/                requireAuth, rate limiting
-│   └── public/                     Static pages: install.html, login.html, privacy.html
+│   └── public/                     Static pages: install.html, login.html, generated privacy.html
 ├── webapp/                 Next.js dashboard (TypeScript), mounted into server/index.js
 │   ├── app/                   App Router pages (/, /overview, ...)
 │   ├── components/
 │   └── lib/                    Auth context + client-side auth helpers
 ├── scripts/
-│   └── createUser.js         CLI: create a users account
+│   ├── createUser.js         CLI: create a users account
+│   └── privacyOps.js         CLI: DSAR export/delete, suppression, world/inactivity purges, full wipe
 ├── build.cjs                esbuild bundling for src/ -> dist/grass-touchers.js
 ├── build-shell.cjs          Generates the installable *.user.js shell (dev + prod)
+├── build-privacy.cjs        Compiles PRIVACY.md -> server/public/privacy.html
 ├── config.cjs                Dev/prod host + API base URLs, shared by build.cjs & build-shell.cjs
-└── PRIVACY.md
+└── PRIVACY.md               Single source of truth for the privacy policy
 ```
 
 ## Advisor-gated features
@@ -325,12 +334,16 @@ still JS running in the user's own browser, inspectable via devtools regardless)
 | ------ | ----------------------------- | ------------ | ------------------------------------------------- |
 | GET    | `/install`                    | —            | Static install page                                |
 | GET    | `/login`                      | —            | Static popup login page (userscript flow)          |
-| GET    | `/privacy`                    | —            | Privacy policy                                     |
+| GET    | `/privacy`                    | —            | Privacy policy (generated from `PRIVACY.md`)       |
+| GET    | `/api/policy/status`          | —            | Active policy version + optional advance notice    |
 | POST   | `/api/auth/login`             | —            | Rate-limited 10/15min per IP; returns `{ token }`  |
 | POST   | `/api/auth/session/:sessionId`| —            | Stashes a token for the polling userscript tab      |
 | GET    | `/api/auth/session/:sessionId`| —            | Polled by the userscript; 404 until claimed         |
-| POST   | `/api/reports`                | Bearer JWT   | Rate-limited 200/min per account                    |
-| GET    | `/api/reports/last`           | Bearer JWT   | `?cityId=&worldId=` — last report time for a city   |
+| POST   | `/api/consent`                | Bearer JWT   | Records consent for `CURRENT_POLICY_VERSION`        |
+| DELETE | `/api/consent`                | Bearer JWT   | Withdraws consent immediately                       |
+| POST   | `/api/reports`                | Bearer JWT   | Rate-limited 200/min per account; strips suppressed |
+| GET    | `/api/reports/last`           | Bearer JWT   | `?cityId=&worldId=` — own last report time only     |
+| GET    | `/api/reports/cityState`      | Bearer JWT   | `?cityId=&worldId=` — own city native troops only   |
 | GET    | `/*` (`/overview`, ...)       | —            | Falls through to the Next.js dashboard              |
 
 ## Configuration reference

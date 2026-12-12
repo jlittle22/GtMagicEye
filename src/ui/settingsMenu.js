@@ -9,6 +9,7 @@ import logoIcon from "../../assets/logo-icon.png";
 import { FEATURE_FLAGS, setFeatureFlag } from "../featureFlags.js";
 import { getStoredToken } from "../auth.js";
 import { decodeJwtPayload } from "../jwt.js";
+import { CURRENT_POLICY_VERSION } from "../../shared/policy.js";
 import {
   grantConsent,
   revokeConsent,
@@ -32,6 +33,15 @@ const FLAG_LABELS = {
 // TODO: hardcoded for now — make this configurable later.
 const HARDCODED_MESSAGE = "Hello? Is this thing on?";
 
+// Optional advance notice of an upcoming material privacy policy change,
+// populated from GET /api/policy/status so users are notified before a new
+// policy version takes effect and triggers re-consent.
+let upcomingPolicyNotice = null;
+
+export function setUpcomingPolicyNotice(notice) {
+  upcomingPolicyNotice = notice || null;
+}
+
 function buildPanel() {
   const panel = document.createElement("div");
   panel.id = PANEL_ID;
@@ -49,6 +59,26 @@ function buildPanel() {
     "box-shadow:0 4px 16px rgba(0,0,0,0.5)",
     "min-width:220px",
   ].join(";");
+
+  if (upcomingPolicyNotice) {
+    const noticeBox = document.createElement("div");
+    noticeBox.style.cssText = [
+      "margin-bottom:10px",
+      "padding:8px 10px",
+      "background:rgba(240,206,17,0.1)",
+      `border:1px solid ${WARNING_YELLOW}`,
+      "color:#fff",
+      "font-size:12px",
+      "line-height:1.4",
+      "border-radius:4px",
+      "max-width:260px",
+    ].join(";");
+    const effective = upcomingPolicyNotice.effectiveDate
+      ? ` (effective ${upcomingPolicyNotice.effectiveDate})`
+      : "";
+    noticeBox.textContent = `Upcoming privacy policy update${effective}: ${upcomingPolicyNotice.summary || "Review the policy for details."}`;
+    panel.appendChild(noticeBox);
+  }
 
   if (FEATURE_FLAGS.message) {
     const message = document.createElement("div");
@@ -125,7 +155,10 @@ function buildPanel() {
   panel.appendChild(dangerZoneSubtitle);
 
   const consentToken = getStoredToken();
-  const consented = !!decodeJwtPayload(consentToken)?.consentedAt;
+  const consentPayload = decodeJwtPayload(consentToken);
+  const consented =
+    Boolean(consentPayload?.consentedAt) &&
+    consentPayload?.consentedPolicyVersion === CURRENT_POLICY_VERSION;
 
   const consentRow = document.createElement("label");
   consentRow.style.cssText = [

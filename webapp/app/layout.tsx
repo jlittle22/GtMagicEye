@@ -18,6 +18,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <AuthButton />
           </header>
           {children}
+          <footer style={{ textAlign: "center", padding: "24px 16px", fontSize: "12px" }}>
+            <a href="/privacy" style={{ color: "#8bc948" }}>
+              Privacy policy
+            </a>
+          </footer>
         </AuthProvider>
       </body>
     </html>

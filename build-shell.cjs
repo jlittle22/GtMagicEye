@@ -15,14 +15,13 @@ function shellSource({ name, namespace, baseUrl, updateUrl }) {
 // @name         ${name}
 // @namespace    ${namespace}
 // @version      ${version}
-// @author       Jake Little
+// @author       JSNL Solutions LLC
 // @description  Troop count indexer
 // @icon         ${iconDataUri}
 // @include      https://*.grepolis.com/game/*
-// @include      https://grepodata.com*
 // @exclude      view-source://*
-${updateLines}// @supportURL   mailto:jakelittle135@gmail.com
-// @copyright    2026, Grass Touchers
+${updateLines}// @supportURL   mailto:hi@grasstouchers.gg
+// @copyright    2026, JSNL Solutions LLC
 // @grant        none
 // ==/UserScript==
 

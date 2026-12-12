@@ -21,6 +21,7 @@ export function signUserToken(user) {
     approvedAt: user.approvedAt ?? null,
     createdAt: user.createdAt,
     consentedAt: user.consentedAt ?? null,
+    consentedPolicyVersion: user.consentedPolicyVersion ?? null,
   };
 
   // TODO: revisit claims + expiry once auth requirements are finalized.

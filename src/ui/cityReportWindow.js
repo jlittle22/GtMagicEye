@@ -204,6 +204,10 @@ export function showCityReportWindow(data) {
   wnd.setContent(buildCityReportHtml(data || {}));
 }
 
+export function isCityReportWindowOpen() {
+  return Boolean(openWindow && isWindowStillOpen());
+}
+
 // Called on every city switch regardless of whether our dialog is open —
 // a no-op unless it actually is, confirmed via isWindowStillOpen rather
 // than assumed from openWindow alone (the user may have closed it since).

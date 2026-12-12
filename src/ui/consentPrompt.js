@@ -7,7 +7,7 @@ const OVERLAY_ID = "gt-consent-overlay";
 // choice, and nothing that touches game data is allowed to run until this
 // resolves true (see ensureConsentInFlight in index.js). Closing/declining
 // resolves false rather than leaving the caller hanging.
-export function showConsentPrompt() {
+export function showConsentPrompt({ isUpdate = false, policyVersion = null } = {}) {
   return new Promise((resolve) => {
     if (document.getElementById(OVERLAY_ID)) {
       // ensureConsentInFlight's own in-flight guard is what actually
@@ -63,9 +63,29 @@ export function showConsentPrompt() {
     box.appendChild(logo);
 
     const title = document.createElement("div");
-    title.textContent = "Data collection consent";
+    title.textContent = isUpdate
+      ? "Privacy policy updated — renewed consent required"
+      : "Data collection consent";
     title.style.cssText = "font-weight:600;margin-bottom:10px;";
     box.appendChild(title);
+
+    if (isUpdate) {
+      const updateBanner = document.createElement("div");
+      updateBanner.style.cssText = [
+        "text-align:left",
+        "font-size:12px",
+        "line-height:1.45",
+        "margin-bottom:10px",
+        "padding:8px 10px",
+        `border:1px solid ${SECONDARY_COLOR}`,
+        "border-radius:4px",
+        "background:rgba(139,201,72,0.1)",
+      ].join(";");
+      updateBanner.textContent =
+        `Our privacy policy has been updated${policyVersion ? ` (version ${policyVersion})` : ""}. ` +
+        "Please review the details below and the full policy to confirm your renewed consent before GT Magic Eye sends any further data.";
+      box.appendChild(updateBanner);
+    }
 
     const message = document.createElement("div");
     message.style.cssText = [
@@ -89,7 +109,7 @@ export function showConsentPrompt() {
         heading: "About the city you index",
         items: [
           "- Troop counts: the city's own units, and units supporting it",
-          "- City ID, city name, and map coordinates",
+          "- City ID and city name",
           "- World ID (e.g. us145) and the time the data was observed",
         ],
       },
@@ -145,7 +165,7 @@ export function showConsentPrompt() {
     note.style.cssText =
       "text-align:left;font-size:12.5px;line-height:1.5;margin-bottom:14px;";
     note.textContent =
-      "Support details are only available while the city's Agora Defense tab is open; without it, only merged troop totals are sent. This data is only accessible by yourself and admins of any teams you've joined on GT Magic Eye.";
+      "Support details are only collected when you manually click Index while the city's Agora Defense tab is open; otherwise only merged troop totals are sent. Currently, report data is accessible only to you and the GT Magic Eye operator for technical maintenance; once the invite-only teams feature launches, it will be accessible only to you and designated leaders of a same-alliance team you explicitly join — never to other alliances or the public. GT Magic Eye is an independent tool not affiliated with or endorsed by InnoGames.";
     box.appendChild(note);
 
     const privacyLink = document.createElement("a");

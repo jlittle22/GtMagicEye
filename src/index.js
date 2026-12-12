@@ -1,6 +1,7 @@
 import { Logger } from "./logger.js";
 import { ReportPayload } from "../shared/payload.js";
 import { reportContentSignature } from "../shared/reportDedup.js";
+import { CURRENT_POLICY_VERSION } from "../shared/policy.js";
 import {
   getStoredToken,
   setStoredToken,
@@ -22,10 +23,12 @@ import {
   removeStaleIndicator,
   setStaleIndicatorState,
   openSettingsPanel,
+  setUpcomingPolicyNotice,
 } from "./ui/settingsMenu.js";
 import {
   showCityReportWindow,
   refreshCityReportWindowIfOpen,
+  isCityReportWindowOpen,
 } from "./ui/cityReportWindow.js";
 import { FEATURE_FLAGS } from "./featureFlags.js";
 import {
@@ -136,8 +139,8 @@ let pendingConsent = null;
 // the freshly reissued token the server hands back. Falls back to a real
 // re-login if the POST 401s, which covers a token minted before consentedAt
 // existed on the JWT and so fails the server's stricter shape check.
-async function requestConsent(token) {
-  const accepted = await showConsentPrompt();
+async function requestConsent(token, { isUpdate = false, policyVersion = CURRENT_POLICY_VERSION } = {}) {
+  const accepted = await showConsentPrompt({ isUpdate, policyVersion });
   if (!accepted) {
     logger.warn("consent declined, not sending data for the rest of this session");
     setDeclinedConsentThisSession(true);
@@ -176,41 +179,49 @@ async function requestConsent(token) {
 }
 
 // Gate every request that would carry game data behind explicit, in-script
-// opt-in — nothing (troop counts, support details, player/city/alliance
-// IDs, coordinates) is sent until this resolves with a token. Trusts the
-// token's own consentedAt claim to skip re-prompting on every call (that's
-// just a UX shortcut — the server re-checks the real DB value on every
-// request regardless), except when forcePrompt is set: that's used after
-// the server itself returns 428, meaning consent was withdrawn out from
-// under this token (e.g. from another session) and the claim can't be
-// trusted anymore.
-function ensureConsentInFlight(token, { forcePrompt = false } = {}) {
-  if (!forcePrompt && decodeJwtPayload(token)?.consentedAt) {
+// opt-in for CURRENT_POLICY_VERSION — nothing (troop counts, support details,
+// player/city/alliance IDs) is sent until this resolves with a token. Trusts
+// the token's own consentedAt + consentedPolicyVersion claims to skip
+// re-prompting on every call (a UX shortcut — the server re-checks the real
+// DB values on every request regardless), except when forcePrompt is set:
+// that's used after the server itself returns 428 (consent withdrawn or a
+// material policy update took effect).
+function ensureConsentInFlight(
+  token,
+  { forcePrompt = false, isUpdate = false, policyVersion = CURRENT_POLICY_VERSION } = {},
+) {
+  const payload = decodeJwtPayload(token);
+  if (
+    !forcePrompt &&
+    payload?.consentedAt &&
+    payload?.consentedPolicyVersion === CURRENT_POLICY_VERSION
+  ) {
     return Promise.resolve(token);
   }
 
+  const updatePrompt =
+    isUpdate ||
+    Boolean(payload?.consentedAt && payload?.consentedPolicyVersion !== CURRENT_POLICY_VERSION);
+
   if (!pendingConsent) {
-    pendingConsent = requestConsent(token).finally(() => {
-      pendingConsent = null;
-    });
+    pendingConsent = requestConsent(token, { isUpdate: updatePrompt, policyVersion }).finally(
+      () => {
+        pendingConsent = null;
+      },
+    );
   }
 
   return pendingConsent;
 }
 
-// A token minted before consentedAt existed on the JWT has no such key at
-// all (not even null) — decoding it can't tell "not consented" apart from
-// "this token predates the claim entirely" the way ensureConsentInFlight's
-// truthy check does. Catching that distinction here, before ever showing
-// the consent prompt, is what keeps the two steps in a sane order: force a
-// real re-login first (the server would reject this token's shape anyway,
-// regardless of whether it's otherwise still valid), then ask for consent.
-// Without this, a stale-shape token shows the consent prompt first, and
-// only 401s (forcing a surprise second login) once its acceptance is
-// posted to the server.
+// A token minted before consentedAt/consentedPolicyVersion existed on the JWT
+// has no such keys at all (not even null) — decoding it can't tell "not
+// consented" apart from "this token predates the claims entirely". Catching
+// that distinction here, before ever showing the consent prompt, keeps the
+// two steps in a sane order: force a real re-login first, then ask for consent.
 function hasCurrentTokenShape(token) {
   const payload = decodeJwtPayload(token);
-  return !!payload && "consentedAt" in payload;
+  return !!payload && "consentedAt" in payload && "consentedPolicyVersion" in payload;
 }
 
 async function authenticatedFetch(makeRequest) {
@@ -239,7 +250,12 @@ async function authenticatedFetch(makeRequest) {
 
     res = await makeRequest(token);
   } else if (res.status === 428) {
-    token = await ensureConsentInFlight(token, { forcePrompt: true });
+    const body = await res.json().catch(() => ({}));
+    token = await ensureConsentInFlight(token, {
+      forcePrompt: true,
+      isUpdate: body.reason === "policy_updated",
+      policyVersion: body.policyVersion || CURRENT_POLICY_VERSION,
+    });
     if (!token) return null;
 
     res = await makeRequest(token);
@@ -588,9 +604,11 @@ injectCityReportButton(openCityReportWindow);
 refreshAuthWarningIndicator();
 
 // Keeps an already-open report window showing the city currently being
-// viewed, not whichever one was open when it was first launched. A no-op
-// (past the fetch) if the window isn't open — see refreshCityReportWindowIfOpen.
+// viewed, not whichever one was open when it was first launched. Skips the
+// network request altogether when the window isn't open.
 function refreshCityReportWindow() {
+  if (!isCityReportWindowOpen()) return;
+
   const cityId = window.Game && window.Game.townId;
   const worldId = readWorldId();
   if (!cityId || !worldId) return;
@@ -599,6 +617,19 @@ function refreshCityReportWindow() {
     .then((data) => refreshCityReportWindowIfOpen(data))
     .catch((err) => logger.error("refreshCityReportWindow failed", err));
 }
+
+// Best-effort check for any scheduled advance notice of an upcoming material
+// privacy policy change. Sends no auth token and no game data.
+fetch(`${API_BASE}/api/policy/status`)
+  .then((res) => (res.ok ? res.json() : null))
+  .then((data) => {
+    if (data?.upcomingNotice) {
+      setUpcomingPolicyNotice(data.upcomingNotice);
+    }
+  })
+  .catch(() => {
+    // non-fatal: policy notice check shouldn't block or log noise offline
+  });
 
 watchTownName(refreshCityReportWindow);
 

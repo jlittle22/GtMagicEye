@@ -10,6 +10,8 @@ export interface AuthUser {
   username: string;
   approvedAt: string | null;
   createdAt: string;
+  consentedAt: string | null;
+  consentedPolicyVersion: string | null;
 }
 
 export interface LoginResult {

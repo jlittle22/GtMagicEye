@@ -7,6 +7,7 @@ import next from "next";
 import { ObjectId } from "mongodb";
 import { ReportPayload } from "../shared/payload.js";
 import { reportContentSignature } from "../shared/reportDedup.js";
+import { CURRENT_POLICY_VERSION, UPCOMING_POLICY_NOTICE } from "../shared/policy.js";
 import { connectDb, getDb } from "./db.js";
 import { loginUser, signUserToken } from "./auth.js";
 import { requireAuth, requireAuthIgnoreConsent } from "./middleware/requireAuth.js";
@@ -26,6 +27,85 @@ function stripUndefined(obj) {
     if (value !== undefined) result[key] = value;
   }
   return result;
+}
+
+// Removes supportDetails entries belonging to non-user players who have
+// exercised their right to object (suppressedPlayers) and subtracts their
+// unit counts from supportTroops so no data derived from an opted-out player
+// is persisted.
+function stripSuppressedSupport(doc, suppressedByWorld) {
+  if (!doc.supportDetails || doc.supportDetails.length === 0) return doc;
+  const suppressed = suppressedByWorld.get(doc.worldId);
+  if (!suppressed || suppressed.size === 0) return doc;
+
+  const remaining = [];
+  const removed = [];
+  for (const detail of doc.supportDetails) {
+    if (detail.originPlayerId != null && suppressed.has(detail.originPlayerId)) {
+      removed.push(detail);
+    } else {
+      remaining.push(detail);
+    }
+  }
+  if (removed.length === 0) return doc;
+
+  let adjustedSupportTroops = doc.supportTroops;
+  if (doc.supportTroops) {
+    adjustedSupportTroops = { ...doc.supportTroops };
+    for (const detail of removed) {
+      for (const [unit, count] of Object.entries(detail.troops || {})) {
+        const nextCount = (adjustedSupportTroops[unit] || 0) - count;
+        if (nextCount > 0) {
+          adjustedSupportTroops[unit] = nextCount;
+        } else {
+          delete adjustedSupportTroops[unit];
+        }
+      }
+    }
+  }
+
+  return {
+    ...doc,
+    supportDetails: remaining,
+    ...(adjustedSupportTroops !== undefined ? { supportTroops: adjustedSupportTroops } : {}),
+  };
+}
+
+async function loadSuppressedPlayers(docs) {
+  const idsByWorld = new Map();
+  for (const doc of docs) {
+    for (const detail of doc.supportDetails || []) {
+      if (detail.originPlayerId == null) continue;
+      let ids = idsByWorld.get(doc.worldId);
+      if (!ids) {
+        ids = new Set();
+        idsByWorld.set(doc.worldId, ids);
+      }
+      ids.add(detail.originPlayerId);
+    }
+  }
+
+  const suppressedByWorld = new Map();
+  if (idsByWorld.size === 0) return suppressedByWorld;
+
+  const orClauses = [...idsByWorld.entries()].map(([worldId, ids]) => ({
+    worldId,
+    playerId: { $in: [...ids] },
+  }));
+  const rows = await getDb()
+    .collection("suppressedPlayers")
+    .find({ $or: orClauses }, { projection: { worldId: 1, playerId: 1 } })
+    .toArray();
+
+  for (const row of rows) {
+    let set = suppressedByWorld.get(row.worldId);
+    if (!set) {
+      set = new Set();
+      suppressedByWorld.set(row.worldId, set);
+    }
+    set.add(row.playerId);
+  }
+  return suppressedByWorld;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -59,6 +139,16 @@ app.get("/privacy", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "privacy.html"));
 });
 
+// Public metadata endpoint (no auth, no user/game data) so the userscript and
+// dashboard can display advance notices before a material privacy policy
+// change takes effect.
+app.get("/api/policy/status", (req, res) => {
+  res.status(200).json({
+    currentVersion: CURRENT_POLICY_VERSION,
+    upcomingNotice: UPCOMING_POLICY_NOTICE,
+  });
+});
+
 app.post("/api/auth/login", loginLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
@@ -90,58 +180,69 @@ app.get("/api/auth/session/:sessionId", (req, res) => {
   res.status(200).json({ token });
 });
 
-// Grants consent. A no-op (returns the existing timestamp rather than
-// overwriting it) if the account has already consented, so retrying/
-// re-posting doesn't churn the timestamp. Either way, reissues a token: the
-// caller's current token was minted before this consentedAt value was set
-// (or before whatever earlier consent this is a no-op for), so its baked-in
-// consentedAt claim is stale — a fresh token keeps that claim (and the
-// submittedBy/lastReportedBy snapshots future reports embed it into)
-// truthful without requiring a re-login. This doesn't invalidate the old
-// token (this server has no denylist for that), but the old one still works
-// fine for auth purposes regardless, since requireAuth re-checks consent
-// against the DB on every request rather than trusting the token's claim.
+// Grants consent for CURRENT_POLICY_VERSION. A no-op (returns the existing
+// timestamp/version rather than overwriting it) if the account has already
+// consented to the current policy version; if they consented to an older
+// version, updates both consentedAt and consentedPolicyVersion. Either way,
+// reissues a token so its baked-in consent claims (and the submittedBy /
+// lastReportedBy snapshots embedded in future reports) stay truthful without
+// requiring a re-login. This doesn't invalidate the old token (this server has
+// no denylist for that), and requireAuth always re-checks consent against the
+// DB on every request regardless.
 app.post("/api/consent", requireAuthIgnoreConsent, async (req, res) => {
-  if (req.consentedAt) {
+  if (req.consentedAt && req.consentedPolicyVersion === CURRENT_POLICY_VERSION) {
     return res.status(200).json({
       consentedAt: req.consentedAt,
-      token: signUserToken({ ...req.user, consentedAt: req.consentedAt }),
+      consentedPolicyVersion: req.consentedPolicyVersion,
+      token: signUserToken({
+        ...req.user,
+        consentedAt: req.consentedAt,
+        consentedPolicyVersion: req.consentedPolicyVersion,
+      }),
     });
   }
 
   const consentedAt = new Date();
+  const consentedPolicyVersion = CURRENT_POLICY_VERSION;
   try {
     await getDb()
       .collection("users")
-      .updateOne({ _id: new ObjectId(req.user._id) }, { $set: { consentedAt } });
+      .updateOne(
+        { _id: new ObjectId(req.user._id) },
+        { $set: { consentedAt, consentedPolicyVersion } }
+      );
   } catch (err) {
     return res.status(500).json({ error: "failed to record consent" });
   }
 
   res.status(200).json({
     consentedAt,
-    token: signUserToken({ ...req.user, consentedAt }),
+    consentedPolicyVersion,
+    token: signUserToken({ ...req.user, consentedAt, consentedPolicyVersion }),
   });
 });
 
-// Withdraws consent, reverting it back to null, and reissues a token for the
-// same staleness reason as POST above. Note this does not revoke the
-// caller's previous token either — but again, that doesn't leave a gap:
-// every authenticated route re-checks consentedAt against the DB on each
-// request (see requireAuth), so the very next request made with any token
-// for this account is rejected with 428 regardless of what it claims.
+// Withdraws consent, reverting both consentedAt and consentedPolicyVersion to
+// null, and reissues a token for the same staleness reason as POST above.
+// Every authenticated route re-checks consent against the DB on each request
+// (see requireAuth), so the very next request made with any token for this
+// account is rejected with 428 regardless of what it claims.
 app.delete("/api/consent", requireAuthIgnoreConsent, async (req, res) => {
   try {
     await getDb()
       .collection("users")
-      .updateOne({ _id: new ObjectId(req.user._id) }, { $set: { consentedAt: null } });
+      .updateOne(
+        { _id: new ObjectId(req.user._id) },
+        { $set: { consentedAt: null, consentedPolicyVersion: null } }
+      );
   } catch (err) {
     return res.status(500).json({ error: "failed to withdraw consent" });
   }
 
   res.status(200).json({
     consentedAt: null,
-    token: signUserToken({ ...req.user, consentedAt: null }),
+    consentedPolicyVersion: null,
+    token: signUserToken({ ...req.user, consentedAt: null, consentedPolicyVersion: null }),
   });
 });
 
@@ -175,6 +276,17 @@ app.post("/api/reports", requireAuth, reportsLimiter, async (req, res) => {
     return res.status(400).json({ error: err.message });
   }
 
+  // Enforce GDPR Art. 21 objections before persisting: fail closed (500) if
+  // the suppression lookup fails rather than risking storing data for a player
+  // who opted out.
+  try {
+    const suppressedByWorld = await loadSuppressedPlayers(docs);
+    docs = docs.map((doc) => stripSuppressedSupport(doc, suppressedByWorld));
+  } catch (err) {
+    console.error("[server] failed to check suppressed players", err);
+    return res.status(500).json({ error: "failed to check suppression list" });
+  }
+
   const cutoff = new Date(insertedAt.getTime() - REPORT_DEDUPE_WINDOW_MS);
   let docsToInsert;
   try {
@@ -183,7 +295,12 @@ app.post("/api/reports", requireAuth, reportsLimiter, async (req, res) => {
       const recent = await getDb()
         .collection("reports")
         .find(
-          { cityId: doc.cityId, worldId: doc.worldId, insertedAt: { $gte: cutoff } },
+          {
+            cityId: doc.cityId,
+            worldId: doc.worldId,
+            "submittedBy._id": req.user._id,
+            insertedAt: { $gte: cutoff },
+          },
           { projection: { troops: 1, supportTroops: 1, supportDetails: 1 } }
         )
         .toArray();
@@ -304,7 +421,9 @@ app.post("/api/reports", requireAuth, reportsLimiter, async (req, res) => {
 
 // worldId is required alongside cityId since Grepolis town ids aren't
 // globally unique across worlds — cityId alone could match the wrong city
-// on a different server.
+// on a different server. Scoped strictly to req.user._id so a user can only
+// ever query their own submitted reports (never another player's city, even
+// after conquest or a direct API call).
 app.get("/api/reports/last", requireAuth, async (req, res) => {
   const cityId = Number(req.query.cityId);
   const worldId = req.query.worldId;
@@ -316,7 +435,10 @@ app.get("/api/reports/last", requireAuth, async (req, res) => {
   try {
     const report = await getDb()
       .collection("reports")
-      .findOne({ cityId, worldId }, { sort: { insertedAt: -1 }, projection: { insertedAt: 1 } });
+      .findOne(
+        { cityId, worldId, "submittedBy._id": req.user._id },
+        { sort: { insertedAt: -1 }, projection: { insertedAt: 1 } }
+      );
 
     res.status(200).json({ lastReportedAt: report ? report.insertedAt : null });
   } catch (err) {
@@ -325,7 +447,7 @@ app.get("/api/reports/last", requireAuth, async (req, res) => {
   }
 });
 
-// Same worldId requirement as /api/reports/last, same reason. Projects only
+// Same worldId + owner-scoping requirement as /api/reports/last. Projects only
 // native troops + freshness — supportTroops/supportDetails/identity fields
 // are deliberately left out since the only consumer (the in-game city report
 // panel) shows native counts only.
@@ -340,7 +462,10 @@ app.get("/api/reports/cityState", requireAuth, async (req, res) => {
   try {
     const state = await getDb()
       .collection("cityState")
-      .findOne({ cityId, worldId }, { projection: { troops: 1, lastReportedAt: 1 } });
+      .findOne(
+        { cityId, worldId, "lastReportedBy._id": req.user._id },
+        { projection: { troops: 1, lastReportedAt: 1 } }
+      );
 
     res.status(200).json({
       troops: state ? state.troops : null,

@@ -1,15 +1,17 @@
 import jwt from 'jsonwebtoken';
 import { ObjectId } from 'mongodb';
 import { ReportSubmitterDocument } from '../database/reportDocument.js';
+import { CURRENT_POLICY_VERSION } from '../../shared/policy.js';
 import { getDb } from '../db.js';
 
 // Shared by requireAuth and requireAuthIgnoreConsent: verifies the token and
-// looks up the account's current bannedSince/consentedAt from the DB (not
-// just the JWT's baked-in claims), so a ban or consent change applied after
-// a token was issued takes effect right away instead of waiting out the
-// token's 7-day expiry. A deleted account is rejected the same way, as a
-// natural side effect of the lookup. Writes the error response itself and
-// returns null on failure so callers can just check for that and stop.
+// looks up the account's current bannedSince/consentedAt/consentedPolicyVersion
+// from the DB (not just the JWT's baked-in claims), so a ban, consent
+// withdrawal, or material privacy policy update takes effect right away
+// instead of waiting out the token's 7-day expiry. A deleted account is
+// rejected the same way, as a natural side effect of the lookup. Writes the
+// error response itself and returns null on failure so callers can just check
+// for that and stop.
 async function authenticate(req, res) {
   const header = req.get('Authorization') || '';
   const [scheme, token] = header.split(' ');
@@ -36,7 +38,10 @@ async function authenticate(req, res) {
   try {
     dbUser = await getDb()
       .collection('users')
-      .findOne({ _id: new ObjectId(user._id) }, { projection: { bannedSince: 1, consentedAt: 1 } });
+      .findOne(
+        { _id: new ObjectId(user._id) },
+        { projection: { bannedSince: 1, consentedAt: 1, consentedPolicyVersion: 1 } }
+      );
   } catch (err) {
     res.status(500).json({ error: 'failed to verify account status' });
     return null;
@@ -60,11 +65,19 @@ export async function requireAuth(req, res, next) {
   if (!result) return;
 
   // We cannot collect any user data (reports, etc.) from an account that
-  // hasn't consented to the privacy policy. 428 (Precondition Required) is
-  // deliberately distinct from the 401/403 above so the client can route
-  // this to a consent flow instead of a re-login or ban message.
-  if (!result.dbUser.consentedAt) {
-    return res.status(428).json({ error: 'consent required' });
+  // hasn't consented to the current privacy policy version. 428 (Precondition
+  // Required) is deliberately distinct from the 401/403 above so the client
+  // can route this to the consent flow (showing either initial consent or a
+  // policy-updated re-consent prompt) instead of a re-login or ban message.
+  const hasCurrentConsent =
+    Boolean(result.dbUser.consentedAt) &&
+    result.dbUser.consentedPolicyVersion === CURRENT_POLICY_VERSION;
+  if (!hasCurrentConsent) {
+    return res.status(428).json({
+      error: 'consent required',
+      reason: result.dbUser.consentedAt ? 'policy_updated' : 'initial_consent',
+      policyVersion: CURRENT_POLICY_VERSION,
+    });
   }
 
   req.user = result.user;
@@ -75,13 +88,14 @@ export async function requireAuth(req, res, next) {
 // consent check — used for the consent endpoints themselves (POST/DELETE
 // /api/consent). Gating those behind "must already have consented" would
 // make it impossible to ever grant consent in the first place. Exposes the
-// account's current consentedAt on req so those routes don't need a second
-// DB read just to see the value they're about to act on.
+// account's current consent fields on req so those routes don't need a second
+// DB read just to see the values they're about to act on.
 export async function requireAuthIgnoreConsent(req, res, next) {
   const result = await authenticate(req, res);
   if (!result) return;
 
   req.user = result.user;
-  req.consentedAt = result.dbUser.consentedAt;
+  req.consentedAt = result.dbUser.consentedAt ?? null;
+  req.consentedPolicyVersion = result.dbUser.consentedPolicyVersion ?? null;
   next();
 }

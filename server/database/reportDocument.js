@@ -11,6 +11,7 @@ export const ReportSubmitterDocument = z.object({
   approvedAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   consentedAt: z.coerce.date().nullable(),
+  consentedPolicyVersion: z.string().nullable(),
 });
 
 // Shape of a document in the `reports` collection. Each document is one

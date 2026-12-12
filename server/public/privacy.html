@@ -1,7 +1,9 @@
 <!doctype html>
+<!-- GENERATED FILE — DO NOT EDIT DIRECTLY. Edit PRIVACY.md and run `npm run build:privacy`. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GT Magic Eye — Privacy Policy</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <style>
@@ -10,7 +12,7 @@
       }
       body {
         font: 15px/1.6 sans-serif;
-        max-width: 640px;
+        max-width: 720px;
         margin: 60px auto;
         padding: 0 20px 60px;
         background: #121313;
@@ -36,9 +38,15 @@
       }
       h2 {
         color: #8bc948;
-        font-size: 16px;
-        margin-top: 32px;
+        font-size: 17px;
+        margin-top: 34px;
         margin-bottom: 8px;
+      }
+      h3 {
+        color: #e6f2d9;
+        font-size: 15px;
+        margin-top: 20px;
+        margin-bottom: 6px;
       }
       p,
       li {
@@ -46,6 +54,9 @@
       }
       ul {
         padding-left: 20px;
+      }
+      li {
+        margin-bottom: 6px;
       }
       a {
         color: #8bc948;
@@ -59,6 +70,30 @@
         border-radius: 3px;
         font-size: 13px;
       }
+      .table-wrap {
+        overflow-x: auto;
+        margin: 14px 0 18px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 8px 10px;
+        border: 1px solid #2b2d2d;
+      }
+      th {
+        background: #1b1d1d;
+        color: #fff;
+        font-weight: 600;
+      }
+      td {
+        color: #ccc;
+      }
       .back {
         display: block;
         text-align: center;
@@ -70,134 +105,236 @@
   <body>
     <img src="/logo.png" alt="Grass Touchers" />
     <h1>Privacy Policy — GT Magic Eye</h1>
-    <div class="updated">Last updated: 2026-08-30</div>
+    <div class="updated">Last updated: 2026-12-12</div>
 
-    <p>
-      GT Magic Eye ("the script", "the tool") is a userscript for the browser
-      game Grepolis. This policy explains what data the script collects, why,
-      where it goes, and who controls it.
-    </p>
+    <p>GT Magic Eye (&quot;the script&quot;, &quot;the tool&quot;, &quot;the Service&quot;) is a userscript and companion web service for the browser game Grepolis. This policy explains what data the Service collects, our legal bases for processing it, who can access it, where it is stored, how long we keep it, and how you—including players who have never installed the script—can exercise your privacy rights.</p>
 
-    <h2>Who controls the data</h2>
-    <p>
-      The script and its backend are operated by Grass Touchers ("we", "us"),
-      reachable at
-      <a href="mailto:jakelittle135@gmail.com">jakelittle135@gmail.com</a>.
-    </p>
+    <h2>Relationship to InnoGames</h2>
 
-    <h2>What data is sent, and when</h2>
-    <p>
-      The script only sends data to <code>magiceye.grasstouchers.gg</code>, and
-      only when you are logged in and actively use its indexing feature (e.g.
-      opening a city's Defense tab in Grepolis).
-    </p>
+    <p>GT Magic Eye is an independent, community-built tool. It is <strong>not affiliated with, endorsed by, sponsored by, or officially supported by InnoGames GmbH</strong>. Grepolis is a trademark of InnoGames GmbH.</p>
 
-    <p>
-      <strong>Account data</strong>, created for you by an administrator (there
-      is no self-service sign-up):
-    </p>
     <ul>
-      <li>
-        Username and a bcrypt-hashed password (we never store or transmit your
-        plaintext password)
-      </li>
-      <li>
-        Account creation date, last login time, last report time, and
-        approval/ban status
-      </li>
+      <li><strong>No InnoGames credentials or cookies:</strong> The script never reads, accesses, stores, or transmits your InnoGames login credentials (username or password), session tokens, CSRF tokens, or browser cookies. GT Magic Eye uses its own separate account system and stores only its own authentication token in browser <code>localStorage</code>.</li>
+      <li><strong>No automated crawling:</strong> The script performs no automated crawling, background scraping, or automated gameplay. Report data is collected and sent exclusively when a logged-in, consenting user manually clicks the in-game <strong>Index</strong> button on a city they are actively viewing.</li>
     </ul>
 
-    <p><strong>Report data</strong>, submitted when you index a city:</p>
+    <h2>Data controller &amp; contact details</h2>
+
+    <p>The data controller responsible for processing personal data through GT Magic Eye is:</p>
+
     <ul>
-      <li>City ID, city name, and coordinates</li>
+      <li><strong>Controller:</strong> JSNL Solutions LLC (operating GT Magic Eye / &quot;Grass Touchers&quot;) (&quot;we&quot;, &quot;us&quot;)</li>
+      <li><strong>Postal address:</strong> 2108 N St Ste N, Sacramento, CA 95816, United States</li>
+      <li><strong>Privacy email:</strong> <a href="mailto:hi@grasstouchers.gg">hi@grasstouchers.gg</a></li>
+    </ul>
+
+    <h2>What data is collected, and when</h2>
+
+    <p>The script only communicates with <code>magiceye.grasstouchers.gg</code>, and only transmits game data after you are logged in and have explicitly accepted the current version of this privacy policy in the in-script consent prompt.</p>
+
+    <h3>Account data</h3>
+
+    <p>Accounts are provisioned manually by an administrator (there is no self-service sign-up):</p>
+
+    <ul>
+      <li>Username and a bcrypt-hashed password (we never store or transmit plaintext passwords)</li>
+      <li>Account creation date, approval date, last login time, last report time, consent timestamp, accepted privacy policy version, and ban status</li>
+    </ul>
+
+    <h3>Report data (your own cities)</h3>
+
+    <p>Submitted only when you manually click the <strong>Index</strong> button on a city you own:</p>
+
+    <ul>
+      <li>City ID and city name (city map coordinates are not currently collected)</li>
       <li>World ID (e.g. <code>us145</code>)</li>
-      <li>Your in-game player ID and alliance ID</li>
-      <li>
-        Troop composition (unit counts) for the city, including support troops
-        and, where available, the origin city/player/coordinates of that support
-      </li>
-      <li>The time the data was observed</li>
-      <li>
-        Your account identity (so a report can be attributed to the submitting
-        user) and the script version
-      </li>
+      <li>Your in-game player ID, player name, and alliance ID</li>
+      <li>Troop composition (unit counts) for the city: its own native units and units supporting it</li>
+      <li>The observation timestamp (<code>observedAt</code>), server storage timestamp (<code>insertedAt</code>), your GT Magic Eye account identity (<code>submittedBy</code>), and the script version</li>
     </ul>
 
-    <p>
-      <strong>IP address</strong>: like any web request, your IP address is
-      visible to our server as part of the HTTP connection. We don't store it
-      alongside your account or report data.
-    </p>
+    <p>In Grepolis, only a city's own owner can view that city's Defense tab and index it, so the city owner recorded in every report is always the logged-in, consenting script user.</p>
 
-    <p>
-      We do not collect analytics, advertising identifiers, or any data
-      unrelated to the features above, and the script does not use cookies.
-    </p>
+    <p><em>(When the staleness-check setting is enabled, switching between your cities sends a read-only request containing only the active city ID, world ID, and your auth token to look up when you last indexed that city; no troop or player data is submitted by switching cities.)</em></p>
 
-    <h2>Why we collect it</h2>
-    <p>
-      Report data is what the tool exists to produce: a shared index of city
-      troop compositions that users and alliance leaders can look up (e.g. to
-      check whether a report is stale). Account data lets us gate access to
-      invited users and attribute/rate-limit submissions. IP-based rate limiting
-      protects accounts from automated attacks.
-    </p>
+    <h3>Data about other players (support garrisons)</h3>
 
-    <h2>Who can see it</h2>
-    <p>
-      Currently, report data is visible to only the administrators of the
-      database.
-    </p>
-    <p>
-      In the longer term, report data will be visible only to leaders of your
-      "team" (a yet-to-be-created software construct) and yourself. We do not
-      sell, rent, or share this data with third parties for any purpose.
-    </p>
+    <p>When you manually click <strong>Index</strong> while a city's Agora Defense tab is open, Grepolis displays the per-garrison breakdown of troops supporting your city. In that case (and only while that tab is open; otherwise only merged troop totals are sent), the report also includes, for each supporting garrison:</p>
 
-    <h2>Disclosure for legal reasons</h2>
-    <p>
-      We may disclose account or report data if we believe in good faith that
-      doing so is necessary to comply with a legal obligation, protect the
-      rights, property, or safety of Grass Touchers, our users, or the public,
-      or investigate suspected abuse of the Service.
-    </p>
+    <ul>
+      <li>The supporting player's in-game player ID and player name</li>
+      <li>The origin town's ID, town name, and map coordinates</li>
+      <li>The support entry's in-game ID and troop composition</li>
+    </ul>
 
-    <h2>Security</h2>
-    <p>
-      Passwords are hashed with bcrypt and never stored in plaintext, and the
-      reporting API requires a valid signed login token. That said, no online
-      service can guarantee perfect security — use a password for this tool that
-      you don't reuse elsewhere.
-    </p>
+    <p><strong>Legal basis for processing other players' data:</strong> Supporting players have not installed GT Magic Eye or consented to it. We process this limited, pseudonymous in-game information on the basis of <strong>legitimate interest</strong> (GDPR Art. 6(1)(f))—specifically, the legitimate interest of the defending city's owner and their same-alliance leadership in coordinating in-game defense using information Grepolis already displays to the city owner. We minimize privacy impact by collecting no real-world personal data (no real names, email addresses, or contact details), keeping all reports strictly private (never public and never visible to other alliances), enforcing short automatic retention periods, and honoring unconditional opt-out and deletion requests. Because we hold no contact details for non-user players, notice is provided publicly via this policy in accordance with GDPR Art. 14(5)(b).</p>
+
+    <p><strong>How other players can check, object to, or delete their data without an account:</strong> You do <strong>not</strong> need a GT Magic Eye account to find out what data we hold about you, object to processing, or have your data deleted. Contact us at <a href="mailto:hi@grasstouchers.gg">hi@grasstouchers.gg</a> (or at our postal address above) and provide:</p>
+
+    <ul>
+      <li>Your <strong>Grepolis world ID</strong> (e.g. <code>us145</code>)</li>
+      <li>Your <strong>in-game player name</strong> and/or <strong>in-game player ID</strong></li>
+      <li>Whether you are requesting an <strong>access export</strong>, <strong>deletion</strong>, and/or an <strong>objection (opt-out)</strong> from future collection</li>
+    </ul>
+
+    <p>To prevent impersonation (so an opposing player cannot request your garrison information or abuse deletion), we may ask you to confirm control of that Grepolis account via a quick, credential-free check (such as temporarily placing a short verification code in your in-game player profile text or sending an in-game message). We will <strong>never</strong> ask for your InnoGames password, session tokens, or a GT Magic Eye account.</p>
+
+    <p>Once verified:</p>
+
+    <ul>
+      <li>For an <strong>access request</strong>, we will send you a structured JSON copy of all records referencing you (excluding other players' private data).</li>
+      <li>For a <strong>deletion or objection (opt-out) request</strong>, we will permanently scrub your support entries from all existing reports and city projections and record your <code>{worldId, playerId}</code> on a minimal suppression list so future report submissions automatically discard your support garrisons before storage until that world closes.</li>
+    </ul>
+
+    <h3>IP addresses, sessions, and server logs</h3>
+
+    <ul>
+      <li><strong>Application rate limiting &amp; login relay:</strong> IP addresses used for login brute-force rate limiting (<code>POST /api/auth/login</code>) and short-lived cross-origin login relay tokens are held strictly in volatile server memory (RAM) and are never written to our database.</li>
+      <li><strong>Infrastructure logs:</strong> Like any web service, HTTP requests to <code>magiceye.grasstouchers.gg</code> (including client IP addresses, request paths, and timestamps) and standard container output are logged automatically by Google Cloud Run / Google Cloud Logging for operational reliability and security, subject to the fixed retention window below.</li>
+    </ul>
+
+    <p>We do not use cookies, analytics trackers, advertising identifiers, or third-party tracking scripts.</p>
+
+    <h2>Legal bases for processing</h2>
+
+    <p>Where EU/EEA or UK data protection law (GDPR / UK GDPR) applies, we rely on the following legal bases:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Processing activity</th><th>Data involved</th><th>Legal basis</th></tr></thead>
+        <tbody>
+        <tr><td>Provisioning and authenticating GT Magic Eye accounts</td><td>Username, bcrypt password hash, account timestamps</td><td>Performance of a contract / requested service (Art. 6(1)(b))</td></tr>
+        <tr><td>Enforcing account bans and preventing abuse</td><td>Account status, rate-limit counters</td><td>Legitimate interest in service integrity (Art. 6(1)(f))</td></tr>
+        <tr><td>Collecting and storing troop reports for your own cities</td><td>Report data for your cities, player ID/name, alliance ID</td><td>Explicit consent (Art. 6(1)(a)), withdrawable at any time</td></tr>
+        <tr><td>Recording consent timestamps and accepted policy versions</td><td><code>consentedAt</code>, <code>consentedPolicyVersion</code></td><td>Legal obligation / demonstrating consent (Art. 6(1)(c), Art. 7(1))</td></tr>
+        <tr><td>Processing support garrison details about other players</td><td>Supporting player ID/name, origin town, support troop counts</td><td>Legitimate interest in defensive alliance coordination (Art. 6(1)(f))</td></tr>
+        <tr><td>IP rate limiting and HTTP infrastructure security logs</td><td>IP address, request metadata</td><td>Legitimate interest in protecting accounts and infrastructure (Art. 6(1)(f))</td></tr>
+        <tr><td>Honoring non-user objections via suppression list</td><td><code>{worldId, playerId}</code> suppression record</td><td>Legal obligation to respect right to object (Art. 6(1)(c), Art. 21)</td></tr>
+        <tr><td>Complying with binding legal requests</td><td>Relevant account or report records</td><td>Legal obligation (Art. 6(1)(c))</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Who can see the data &amp; strict no-sharing commitments</h2>
+
+    <h3>Visibility now</h3>
+
+    <p>Currently, report data is accessible <strong>only</strong> to:</p>
+
+    <ul>
+      <li><strong>You</strong> (the submitting user)—you can query only your own submitted reports and city states (enforced server-side by account ID); and</li>
+      <li><strong>The project operator/administrator</strong>, strictly as necessary to operate and maintain the service, prevent abuse, and fulfill user or InnoGames data requests.</li>
+    </ul>
+
+    <h3>Visibility once the &quot;teams&quot; feature exists</h3>
+
+    <p>In the future, we plan to introduce an invite-only <strong>teams</strong> feature (following advance notice to both users and InnoGames). A team will be strictly scoped to a <strong>single Grepolis alliance on a single world</strong>. Once teams exist, report data you submit will be visible <strong>only</strong> to:</p>
+
+    <ul>
+      <li><strong>You</strong> (the submitting user); and</li>
+      <li><strong>Designated team leaders</strong> of a same-alliance team that you explicitly choose to join.</li>
+    </ul>
+
+    <p>If you leave or are removed from a team, team leaders will no longer have access to your data.</p>
+
+    <h3>Specific no-sharing &amp; prohibited-use commitments</h3>
+
+    <ul>
+      <li><strong>Never visible to other alliances or the public:</strong> Report data will never be shared with other alliances, made viewable across alliances, or published publicly.</li>
+      <li><strong>No commercial use:</strong> We will never sell, rent, license, monetize, or use collected data for advertising or any commercial purpose.</li>
+      <li><strong>No dataset combination or AI training:</strong> We will never combine or enrich collected data with other datasets (such as third-party Grepolis databases or external trackers), publish it, or use it to train artificial intelligence or machine learning models.</li>
+      <li><strong>No transfer on change of ownership:</strong> Collected data will never be transferred, sold, assigned, or handed over to another person or entity if the project changes hands or ownership.</li>
+      <li><strong>Deletion on shutdown or withdrawal of approval:</strong> If GT Magic Eye shuts down, or if InnoGames requests deletion or withdraws approval for the script, all collected data (reports, city states, player records, suppression records, and user accounts) will be permanently deleted (within 30 days on shutdown, or promptly upon InnoGames's request).</li>
+    </ul>
+
+    <h2>Hosting providers, locations &amp; international transfers</h2>
+
+    <p>We use the following infrastructure providers to operate GT Magic Eye:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Provider</th><th>Role</th><th>Server location</th></tr></thead>
+        <tbody>
+        <tr><td><strong>Google Cloud Platform</strong> (Cloud Run &amp; Cloud Logging)</td><td>Application server, API, static hosting, and HTTP infrastructure logs</td><td><code>us-west1</code> — The Dalles, Oregon, United States</td></tr>
+        <tr><td><strong>MongoDB Atlas</strong> (hosted on Amazon Web Services)</td><td>Primary database storing accounts, reports, projections, and suppression records</td><td><code>us-west-2</code> — Oregon, United States</td></tr>
+        <tr><td><strong>GoDaddy</strong></td><td>Domain registration and DNS for <code>grasstouchers.gg</code> (traffic routes directly to Google Cloud Run with no third-party CDN/proxy)</td><td>United States</td></tr>
+        <tr><td><strong>Domain email hosting</strong> (<code>hi@grasstouchers.gg</code>)</td><td>Receiving and replying to privacy and support emails</td><td>United States</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><strong>International data transfers:</strong> Because our hosting infrastructure is located in the United States, data from users or players located in the EU/EEA, United Kingdom, or Switzerland is transferred to and processed in the United States. Both <strong>Google LLC</strong> and <strong>MongoDB, Inc.</strong> are certified under the <strong>EU-U.S. Data Privacy Framework (DPF)</strong> (including the UK Extension and Swiss-U.S. DPF), supplemented by the European Commission's <strong>Standard Contractual Clauses (SCCs)</strong> under their respective Data Processing Addendums.</p>
 
     <h2>Data retention</h2>
-    <p>
-      Reports and account records are retained indefinitely in our database so
-      the index stays useful over time. If you'd like your account or submitted
-      data deleted, email
-      <a href="mailto:jakelittle135@gmail.com">jakelittle135@gmail.com</a>
-      and we will remove it.
-    </p>
+
+    <p>We do <strong>not</strong> retain personal data indefinitely. Data is automatically deleted or purged according to the following schedule:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Data category</th><th>Retention period</th><th>Enforcement</th></tr></thead>
+        <tbody>
+        <tr><td>Historical troop reports (<code>reports</code>)</td><td>Up to <strong>90 days</strong> from submission, and permanently deleted within <strong>30 days after the Grepolis world closes</strong></td><td>Automated MongoDB TTL index (<code>90d</code>) + world-close purge</td></tr>
+        <tr><td>Current city &amp; player projections (<code>cityState</code>, <code>players</code>)</td><td>Deleted within <strong>30 days after the Grepolis world closes</strong>, with a <strong>90-day</strong> inactivity safety cap</td><td>World-close purge + automated MongoDB TTL index (<code>90d</code>)</td></tr>
+        <tr><td>User accounts (<code>users</code>)</td><td>Deleted after <strong>12 months</strong> of inactivity (measured by the most recent of login, report submission, or account creation), or sooner upon request—along with all submitted reports and projections</td><td>Periodic inactivity purge + on-demand deletion</td></tr>
+        <tr><td>Login relay sessions (<code>loginSessions</code>)</td><td>Maximum <strong>5 minutes</strong> (single-use; deleted immediately once retrieved)</td><td>In-memory TTL sweep</td></tr>
+        <tr><td>Application rate-limiting counters (IP / username)</td><td><strong>15 minutes</strong> (IP-based login rate limit) / <strong>1 minute</strong> (account-based report rate limit)</td><td>Volatile server RAM only (never stored in database)</td></tr>
+        <tr><td>Infrastructure HTTP access &amp; server logs (Google Cloud Logging)</td><td><strong>30 days</strong> (includes client IP addresses and request metadata)</td><td>Automatic Google Cloud Logging log-bucket expiration</td></tr>
+        <tr><td>Non-user opt-out suppression records (<code>suppressedPlayers</code>)</td><td>Kept only until the relevant Grepolis world closes (or until the player withdraws their objection)</td><td>World-close purge</td></tr>
+        <tr><td>Database backups</td><td>No automated database backups are maintained; deletions take effect immediately in the active database</td><td>Immediate removal</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Your rights</h2>
+
+    <p>Under the GDPR and comparable privacy laws, both GT Magic Eye users and non-user Grepolis players have the following rights:</p>
+
+    <ul>
+      <li><strong>Right of access (Art. 15):</strong> Request confirmation of whether we process data about you and receive a copy of that data.</li>
+      <li><strong>Right to rectification / correction (Art. 16):</strong> Ask us to correct inaccurate or incomplete personal data we hold about you.</li>
+      <li><strong>Right to erasure / deletion (Art. 17):</strong> Request deletion of your account, submitted reports, or any support garrison data referencing you.</li>
+      <li><strong>Right to restriction of processing (Art. 18):</strong> Request that we restrict processing of your data in certain circumstances (for example, while verifying accuracy or handling an objection).</li>
+      <li><strong>Right to object (Art. 21):</strong> Object at any time to processing based on legitimate interest—in particular, non-user players may object to appearing in support garrison reports, upon which we will delete existing entries and suppress future collection.</li>
+      <li><strong>Right to data portability (Art. 20):</strong> Receive the personal data you provided to us (processed by consent or contract) in a structured, commonly used, machine-readable format (JSON).</li>
+      <li><strong>Right to withdraw consent (Art. 7(3)):</strong> If you have a GT Magic Eye account, you can withdraw your consent at any time via the <strong>Consent to privacy policy</strong> toggle in the in-script Settings menu (which immediately stops all further data collection) or by contacting us. Withdrawing consent does not affect the lawfulness of processing carried out before withdrawal.</li>
+      <li><strong>Right to lodge a complaint (Art. 77):</strong> You have the right to lodge a complaint with your local data protection supervisory authority—for EU/EEA residents, a directory of national supervisory authorities is available from the European Data Protection Board at <a href="https://edpb.europa.eu/about-edpb/about-edpb/members_en" target="_blank" rel="noopener noreferrer">https://edpb.europa.eu/about-edpb/about-edpb/members_en</a> (and for UK residents, the ICO at <a href="https://ico.org.uk" target="_blank" rel="noopener noreferrer">https://ico.org.uk</a>).</li>
+    </ul>
+
+    <p>To exercise any of these rights, contact us using the details in <strong>Data controller &amp; contact details</strong> above. We respond to all verified requests without undue delay and within <strong>30 days</strong>.</p>
+
+    <h2>Security &amp; data breaches</h2>
+
+    <p>We protect data using HTTPS/TLS encryption in transit, bcrypt password hashing, signed authentication tokens validated against live account ban and consent status on every request, strict per-user access scoping on report endpoints, and rate limiting against brute-force attacks. Because no online service can guarantee absolute security, please use a unique password for GT Magic Eye that you do not reuse on Grepolis or any other site.</p>
+
+    <p><strong>Data breach notification:</strong> If we become aware of a personal data breach affecting GT Magic Eye, we will immediately investigate and take steps to contain it. Where required by law (GDPR Art. 33), we will notify the competent data protection supervisory authority without undue delay and, where feasible, within <strong>72 hours</strong>. When a breach is likely to result in a risk to individuals, we will notify <strong>affected users</strong> without undue delay (via in-script/dashboard notice and direct contact channels) describing what happened, what data was affected, and steps taken. We will also <strong>promptly notify InnoGames</strong> of any data breach affecting Grepolis player data or the GT Magic Eye service.</p>
+
+    <h2>Disclosure for legal reasons</h2>
+
+    <p>We may disclose account or report data only where strictly required to comply with a binding legal obligation or lawful government/court order, or where strictly necessary to investigate suspected abuse of the Service or establish, exercise, or defend legal claims.</p>
 
     <h2>Children's privacy</h2>
-    <p>
-      This tool is an add-on for a game and is not directed at children. We
-      don't knowingly collect data from children. If you believe a child has
-      provided us data, contact us and we'll remove it.
-    </p>
+
+    <p>GT Magic Eye is an add-on for Grepolis and is not directed at children under 16 (or the applicable age of digital consent in your jurisdiction). We do not knowingly collect personal data from children. If you believe a child's personal data has been provided to us, please contact us and we will delete it promptly.</p>
 
     <h2>Changes to this policy</h2>
-    <p>
-      If what we collect or how we use it changes, we'll update this document
-      and its "Last updated" date. Continued use of the script after an update
-      means you accept the revised policy.
-    </p>
+
+    <p>We do <strong>not</strong> treat continued use of the script as automatic acceptance of material policy changes.</p>
+
+    <ul>
+      <li><strong>Advance notice:</strong> Before any <strong>material change</strong> takes effect (such as changes to what data is collected, who can access it, retention periods, or your privacy rights), we will notify users <strong>at least 14 days in advance</strong> via an in-script / dashboard notice and by updating this page with the upcoming effective date and summary of changes.</li>
+      <li><strong>Renewed consent:</strong> Whenever a material change affects consent-based processing, GT Magic Eye will automatically require your <strong>explicit renewed consent</strong> via the in-script consent prompt before sending any further data. If you choose not to consent, no further data will be collected.</li>
+      <li><strong>Minor clarifications:</strong> Non-material edits (such as fixing typos or updating formatting without changing our data practices) will update the &quot;Last updated&quot; date above.</li>
+    </ul>
 
     <h2>Contact</h2>
-    <p>
-      Questions, deletion requests, or concerns:
-      <a href="mailto:jakelittle135@gmail.com">jakelittle135@gmail.com</a>.
-    </p>
+
+    <p>For privacy questions, data subject requests (access, correction, deletion, restriction, objection, portability), or concerns:</p>
+
+    <ul>
+      <li><strong>Controller:</strong> JSNL Solutions LLC</li>
+      <li><strong>Email:</strong> <a href="mailto:hi@grasstouchers.gg">hi@grasstouchers.gg</a></li>
+      <li><strong>Postal address:</strong> 2108 N St Ste N, Sacramento, CA 95816, United States</li>
+    </ul>
 
     <a class="back" href="/">&larr; Back to GT Magic Eye</a>
   </body>
