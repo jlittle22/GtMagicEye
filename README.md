@@ -6,10 +6,8 @@ intel for a team. Branded as **Grass Touchers**, hosted at `magiceye.grasstouche
 
 - **Userscript** (`src/`) — runs on `*.grepolis.com/game/*`, scrapes the currently-open city's
   troop counts (and support garrisons) from the DOM/`window.Game`, and submits them to the API.
-- **API + static hosting** (`server/`) — a single Express service: ingests reports, serves the
-  install page / userscript files / privacy policy, and hosts the dashboard webapp.
-- **Dashboard webapp** (`webapp/`) — a Next.js (TypeScript) app mounted *into* the same Express
-  process, at `/overview` etc., for browsing the aggregated data.
+- **API + static hosting** (`server/`) — a single Express service that ingests reports and serves
+  the landing page, install page, login page, userscript files, and privacy policy.
 
 See [`PRIVACY.md`](./PRIVACY.md) for what data is collected and why.
 
@@ -40,31 +38,15 @@ flowchart LR
         US["Tampermonkey userscript<br/>(dist/grass-touchers.js,<br/>bundled from src/)"]
     end
 
-    subgraph dash["Any browser"]
-        WB["Dashboard user<br/>(/overview, /scenarios, ...)"]
-    end
-
     subgraph cloudrun["Cloud Run service: magiceye.grasstouchers.gg"]
-        direction TB
         EX["Express<br/>(server/index.js)<br/>routes, static files, /api/*"]
-        NX["Next.js dashboard<br/>(webapp/)<br/>mounted as a catch-all handler"]
-        EX -->|"unmatched paths<br/>('/', '/overview', ...)"| NX
     end
 
     DB[("MongoDB Atlas")]
 
     US -->|"POST /api/reports<br/>GET /api/reports/last"| EX
-    WB -->|"GET /overview<br/>POST /api/auth/login"| EX
     EX --> DB
-    NX --> DB
 ```
-
-The Next.js app isn't run standalone — `server/index.js` imports `next`, builds a request handler
-pointed at `webapp/`, and mounts it as `app.all("*", ...)` *after* every other route/static
-mount. Anything not already claimed (an explicit route, or a file under `server/public/` or
-`dist/`) falls through to Next, including `/` itself. This keeps the whole app on one domain and
-one process without coupling the two codebases together — `webapp/` never imports from `server/`
-or `src/`, and vice versa.
 
 ## Data flow: submitting a report
 
@@ -158,10 +140,9 @@ erDiagram
 
 ## Auth
 
-Both the userscript and the webapp end up with the same kind of JWT (`server/auth.js`, verified on
-every request by `server/middleware/requireAuth.js`), but they get one differently — the
-userscript runs on `grepolis.com`, a different origin from the API, so it can't just do a same-page
-login form.
+The userscript authenticates with a JWT (`server/auth.js`, verified on every request by
+`server/middleware/requireAuth.js`). Because it runs on `grepolis.com` — a different origin from
+the API — it can't just do a same-page login form.
 
 ```mermaid
 sequenceDiagram
@@ -179,9 +160,6 @@ sequenceDiagram
     U->>U: store token in localStorage (grepolis.com origin)
 ```
 
-The webapp is served from the same origin as the API, so it skips the popup/relay dance entirely
-— `webapp/lib/auth.ts` just does a normal `fetch("/api/auth/login")` and stores the token in its
-own `localStorage` (a separate origin from the userscript's, so the two never share one).
 `server/loginSessions.js` is what bridges the popup and the polling tab: an in-memory,
 single-use, 5-minute-TTL map, since `postMessage`/`window.opener` can't be relied on across the
 popup boundary (COOP silently nulls `window.opener` even for a real user-clicked link).
@@ -201,18 +179,14 @@ popup boundary (COOP silently nulls `window.opener` even for a real user-clicked
 │   ├── policy.js              Active policy version, upcoming notice, retention constants
 │   └── reportDedup.js
 ├── server/                 Express API + static hosting (the whole backend, one deployable)
-│   ├── index.js               Routes, report ingestion, Next.js mount
+│   ├── index.js               Routes and report ingestion
 │   ├── db.js                   Mongo connection + index/TTL setup
 │   ├── auth.js                  Login/register (bcrypt + JWT)
 │   ├── loginSessions.js
 │   ├── privacyOps.js           DSAR export/delete, non-user suppression, retention purges
 │   ├── database/                 Zod schema per collection (users/reports/cityState/players/suppressedPlayers)
 │   ├── middleware/                requireAuth, rate limiting
-│   └── public/                     Static pages: install.html, login.html, generated privacy.html
-├── webapp/                 Next.js dashboard (TypeScript), mounted into server/index.js
-│   ├── app/                   App Router pages (/, /overview, ...)
-│   ├── components/
-│   └── lib/                    Auth context + client-side auth helpers
+│   └── public/                     Static pages: index.html, install.html, login.html, login-success.html, generated privacy.html
 ├── scripts/
 │   ├── createUser.js         CLI: create a users account
 │   └── privacyOps.js         CLI: DSAR export/delete, suppression, world/inactivity purges, full wipe
@@ -278,21 +252,18 @@ Game.premium_features;                          // → { curator: <unix seconds>
 
 ```bash
 nvm use
-npm install                  # installs root deps + the webapp/ workspace
+npm install
 cp .env.example .env         # fill in MONGODB_URI, JWT_SECRET, etc.
 npm run create-user          # interactive: creates a users account for local login
 ```
 
 ### Running
 
-Most work only needs the API + webapp server:
+Most work only needs the API server:
 
 ```bash
-npm run server                # boots Express on :8080 (API, static pages, dashboard)
+npm run server                # boots Express on :8080 (API and static pages)
 ```
-
-`NODE_ENV` isn't set to `production` here, so the mounted Next.js app runs in dev mode
-(hot reload) — visit `http://localhost:8080/overview`.
 
 If you're editing the userscript itself (`src/`), also run the esbuild dev server, which serves
 the bundled payload on `:8000` and rebuilds on save:
@@ -314,7 +285,7 @@ side by side.
 ## Building & deploying
 
 ```bash
-npm run build              # esbuild bundle + shell scripts + next build, all in one
+npm run build              # esbuild bundle + shell scripts + privacy HTML, all in one
 npm run deploy              # gcloud run deploy --source . (single Cloud Run service)
 ```
 
@@ -322,7 +293,7 @@ npm run deploy              # gcloud run deploy --source . (single Cloud Run ser
 
 - `dist/grass-touchers.js` — the bundled userscript payload
 - `dist/grass-touchers.user.js` / `dist/grass-touchers.dev.user.js` — the installable shells
-- `webapp/.next/` — the Next.js production build
+- `server/public/privacy.html` — the generated privacy policy page
 
 `npm run build:obfuscated` additionally runs the payload (not the shell) through
 `javascript-obfuscator` — a deterrent against casual copy/repurposing, not real security (it's
@@ -332,8 +303,10 @@ still JS running in the user's own browser, inspectable via devtools regardless)
 
 | Method | Path                          | Auth         | Notes                                            |
 | ------ | ----------------------------- | ------------ | ------------------------------------------------- |
+| GET    | `/`                           | —            | Static landing page                                |
 | GET    | `/install`                    | —            | Static install page                                |
 | GET    | `/login`                      | —            | Static popup login page (userscript flow)          |
+| GET    | `/login/success`              | —            | Post-login confirmation page                       |
 | GET    | `/privacy`                    | —            | Privacy policy (generated from `PRIVACY.md`)       |
 | GET    | `/api/policy/status`          | —            | Active policy version + optional advance notice    |
 | POST   | `/api/auth/login`             | —            | Rate-limited 10/15min per IP; returns `{ token }`  |
@@ -344,7 +317,6 @@ still JS running in the user's own browser, inspectable via devtools regardless)
 | POST   | `/api/reports`                | Bearer JWT   | Rate-limited 200/min per account; strips suppressed |
 | GET    | `/api/reports/last`           | Bearer JWT   | `?cityId=&worldId=` — own last report time only     |
 | GET    | `/api/reports/cityState`      | Bearer JWT   | `?cityId=&worldId=` — own city native troops only   |
-| GET    | `/*` (`/overview`, ...)       | —            | Falls through to the Next.js dashboard              |
 
 ## Configuration reference
 
@@ -356,7 +328,6 @@ Environment variables (`.env`, see `.env.example`):
 | `MONGODB_DB`   | Database name                                                     |
 | `JWT_SECRET`   | HMAC secret for signing/verifying auth tokens                     |
 | `PORT`         | HTTP port for the Express server (default `8080`)                 |
-| `NODE_ENV`     | `production` disables Next.js dev mode for the mounted dashboard  |
 
 Build-time config (`config.cjs`, not environment-driven — baked into the bundle at build time):
 

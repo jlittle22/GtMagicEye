@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
-import next from "next";
 import { ObjectId } from "mongodb";
 import { ReportPayload } from "../shared/payload.js";
 import { reportContentSignature } from "../shared/reportDedup.js";
@@ -143,9 +142,8 @@ app.get("/privacy", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "privacy.html"));
 });
 
-// Public metadata endpoint (no auth, no user/game data) so the userscript and
-// dashboard can display advance notices before a material privacy policy
-// change takes effect.
+// Public metadata endpoint (no auth, no user/game data) so the userscript can
+// display advance notices before a material privacy policy change takes effect.
 app.get("/api/policy/status", (req, res) => {
   res.status(200).json({
     currentVersion: CURRENT_POLICY_VERSION,
@@ -481,28 +479,15 @@ app.get("/api/reports/cityState", requireAuth, async (req, res) => {
   }
 });
 
-// Dashboard webapp, mounted into this same process/domain rather than run as
-// a separate service — magiceye.grasstouchers.gg needs to stay the one
-// domain, and the two don't need runtime isolation from each other. Its
-// pages (/overview, /scenarios, ...) own everything not already claimed by a
-// route or static file above. "/" itself is claimed by public/index.html
-// above, not by this app — the webapp has no root page of its own.
-const nextApp = next({
-  dev: process.env.NODE_ENV !== "production",
-  dir: path.join(__dirname, "..", "webapp"),
-});
-const handleNextRequest = nextApp.getRequestHandler();
-app.all("*", (req, res) => handleNextRequest(req, res));
-
 const port = process.env.PORT || 8080;
 
-Promise.all([connectDb(), nextApp.prepare()])
+connectDb()
   .then(() => {
     app.listen(port, "0.0.0.0", () => {
       console.log(`Server listening on :${port}`);
     });
   })
   .catch((err) => {
-    console.error("Failed to start server", err);
+    console.error("Failed to connect to MongoDB", err);
     process.exit(1);
   });

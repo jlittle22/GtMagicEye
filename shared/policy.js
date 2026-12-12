@@ -9,8 +9,8 @@
 export const CURRENT_POLICY_VERSION = "2026-12-12";
 
 // Set to `{ version, effectiveDate, summary }` at least 14 days before a
-// material change takes effect so the userscript/dashboard can surface an
-// advance notice to users before CURRENT_POLICY_VERSION is bumped. Keep `null`
+// material change takes effect so the userscript can surface an advance
+// notice to users before CURRENT_POLICY_VERSION is bumped. Keep `null`
 // when no upcoming material change is scheduled.
 export const UPCOMING_POLICY_NOTICE = null;
 

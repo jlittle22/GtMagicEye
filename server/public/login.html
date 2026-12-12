@@ -92,17 +92,8 @@
     <a class="privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
 
     <script>
-      // Two ways this page gets opened: as the userscript's login popup
-      // (session param, relays the token back through the server and closes
-      // the tab) or as a direct browser visit from the webapp's auth gate
-      // (redirect param, stores the token the same way the webapp's own
-      // login form does — see webapp/lib/auth.ts's TOKEN_STORAGE_KEY — and
-      // navigates back into the app).
-      var WEBAPP_TOKEN_STORAGE_KEY = "gt_webapp_auth_token";
-
       var params = new URLSearchParams(location.search);
       var sessionId = params.get("session");
-      var redirectTo = params.get("redirect");
 
       var form = document.getElementById("login-form");
       var errorEl = document.getElementById("error");
@@ -133,31 +124,26 @@
             return res.json();
           })
           .then(function (data) {
-            if (sessionId) {
-              return fetch("/api/auth/session/" + encodeURIComponent(sessionId), {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ token: data.token }),
-              }).then(function (res) {
-                if (!res.ok) {
-                  throw new Error("Could not complete login handoff. Please try again.");
-                }
-                // Navigate to a form-free success page instead of calling
-                // window.close() directly: a real navigation away from the
-                // password form lets Chrome/password managers recognize the
-                // login succeeded and keeps the tab open so the user can click
-                // "Save password" before closing it.
-                window.location.href = "/login/success";
-              });
+            if (!sessionId) {
+              window.location.href = "/login/success";
+              return;
             }
 
-            try {
-              localStorage.setItem(WEBAPP_TOKEN_STORAGE_KEY, data.token);
-            } catch (err) {
-              // ignore storage failures (e.g. private browsing)
-            }
-
-            window.location.href = redirectTo || "/overview";
+            return fetch("/api/auth/session/" + encodeURIComponent(sessionId), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ token: data.token }),
+            }).then(function (res) {
+              if (!res.ok) {
+                throw new Error("Could not complete login handoff. Please try again.");
+              }
+              // Navigate to a form-free success page instead of calling
+              // window.close() directly: a real navigation away from the
+              // password form lets Chrome/password managers recognize the
+              // login succeeded and keeps the tab open so the user can click
+              // "Save password" before closing it.
+              window.location.href = "/login/success";
+            });
           })
           .catch(function (err) {
             errorEl.textContent = err.message || "Login failed";
