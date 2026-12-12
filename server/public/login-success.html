@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>GT Magic Eye — Logged In</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <style>
+      html {
+        background: #121313;
+      }
+      body {
+        font: 14px sans-serif;
+        max-width: 320px;
+        margin: 60px auto;
+        text-align: center;
+        background: #121313;
+        color: #eee;
+      }
+      img {
+        width: 240px;
+        height: auto;
+        margin-bottom: 16px;
+      }
+      .status {
+        color: #8bc948;
+        font-weight: 600;
+        margin-bottom: 16px;
+      }
+      button {
+        padding: 8px 16px;
+        background: #8bc948;
+        color: #14210a;
+        border: none;
+        border-radius: 6px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .privacy-link {
+        display: block;
+        margin-top: 20px;
+        font-size: 11px;
+        color: #8bc948;
+      }
+    </style>
+  </head>
+  <body>
+    <img src="/logo.png" alt="Grass Touchers" />
+    <div class="status">Logged in! You can close this tab.</div>
+    <button id="close-btn" type="button">Close tab</button>
+    <a class="privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+
+    <script>
+      document.getElementById("close-btn").addEventListener("click", function () {
+        window.close();
+      });
+    </script>
+  </body>
+</html>

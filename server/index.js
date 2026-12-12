@@ -135,6 +135,10 @@ app.get("/login", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "login.html"));
 });
 
+app.get("/login/success", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "login-success.html"));
+});
+
 app.get("/privacy", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "privacy.html"));
 });

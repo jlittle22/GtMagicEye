@@ -38,6 +38,18 @@ export function AuthButton() {
     setPending(true);
     try {
       await login(username, password);
+      // AuthButton logs in inline without navigating, so notify the browser's
+      // Credential Management API when available alongside unmounting the form.
+      const PasswordCredentialCtor = (
+        window as unknown as {
+          PasswordCredential?: new (data: { id: string; password: string }) => Credential;
+        }
+      ).PasswordCredential;
+      if (PasswordCredentialCtor && navigator.credentials?.store) {
+        navigator.credentials
+          .store(new PasswordCredentialCtor({ id: username, password }))
+          .catch(() => {});
+      }
       setShowForm(false);
       setUsername("");
       setPassword("");
@@ -49,18 +61,24 @@ export function AuthButton() {
   };
 
   return (
-    <form className="auth-widget auth-form" onSubmit={handleSubmit}>
+    <form className="auth-widget auth-form" method="post" action="/login" onSubmit={handleSubmit}>
       <input
+        id="gt-header-username"
+        name="username"
         type="text"
         placeholder="Username"
+        aria-label="Username"
         autoComplete="username"
         value={username}
         onChange={(e) => setUsername(e.target.value)}
         required
       />
       <input
+        id="gt-header-password"
+        name="password"
         type="password"
         placeholder="Password"
+        aria-label="Password"
         autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}

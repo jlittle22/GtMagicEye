@@ -46,6 +46,17 @@
         min-height: 1.2em;
         margin-top: 8px;
       }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
       .privacy-link {
         display: block;
         margin-top: 20px;
@@ -56,16 +67,20 @@
   </head>
   <body>
     <img src="/logo.png" alt="Grass Touchers" />
-    <form id="login-form">
+    <form id="login-form" method="post" action="/login">
+      <label class="sr-only" for="username">Username</label>
       <input
         id="username"
+        name="username"
         type="text"
         placeholder="Username"
         autocomplete="username"
         required
       />
+      <label class="sr-only" for="password">Password</label>
       <input
         id="password"
+        name="password"
         type="password"
         placeholder="Password"
         autocomplete="current-password"
@@ -118,21 +133,22 @@
             return res.json();
           })
           .then(function (data) {
-            var finishPopup = function () {
-              errorEl.style.color = "#8bc948";
-              errorEl.textContent = "Logged in. You can close this tab.";
-              window.close();
-            };
-
             if (sessionId) {
-              fetch("/api/auth/session/" + encodeURIComponent(sessionId), {
+              return fetch("/api/auth/session/" + encodeURIComponent(sessionId), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ token: data.token }),
-              })
-                .then(finishPopup)
-                .catch(finishPopup);
-              return;
+              }).then(function (res) {
+                if (!res.ok) {
+                  throw new Error("Could not complete login handoff. Please try again.");
+                }
+                // Navigate to a form-free success page instead of calling
+                // window.close() directly: a real navigation away from the
+                // password form lets Chrome/password managers recognize the
+                // login succeeded and keeps the tab open so the user can click
+                // "Save password" before closing it.
+                window.location.href = "/login/success";
+              });
             }
 
             try {
