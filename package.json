@@ -25,6 +25,7 @@
     "build:shell": "node build-shell.cjs",
     "server": "node server/index.js",
     "create-user": "node scripts/createUser.js",
+    "manage-team": "node scripts/manageTeam.js",
     "privacy-ops": "node scripts/privacyOps.js",
     "start": "node server/index.js",
     "gcp-build": "node build.cjs && node build-shell.cjs && node build-privacy.cjs",

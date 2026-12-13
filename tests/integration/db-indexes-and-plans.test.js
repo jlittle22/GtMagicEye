@@ -26,7 +26,7 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
     await stopTestMongo(mongod);
   });
 
-  it("creates every required unique index and TTL index across all 6 collections", async () => {
+  it("creates every required unique index and TTL index across all 9 collections", async () => {
     const db = getDb();
 
     const byKey = async (col) => {
@@ -58,6 +58,20 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
     expect(
       cityState.has(JSON.stringify({ worldId: 1, "supportDetails.originPlayerId": 1 })),
     ).toBe(true);
+    expect(cityState.has(JSON.stringify({ worldId: 1, "lastReportedBy._id": 1 }))).toBe(true);
+
+    const teams = await byKey("teams");
+    expect(teams.get(JSON.stringify({ worldId: 1, allianceId: 1 }))?.unique).toBe(true);
+
+    const teamMemberships = await byKey("teamMemberships");
+    expect(teamMemberships.get(JSON.stringify({ worldId: 1, userId: 1 }))?.unique).toBe(true);
+    expect(teamMemberships.has(JSON.stringify({ teamId: 1, role: 1 }))).toBe(true);
+    expect(teamMemberships.has(JSON.stringify({ userId: 1 }))).toBe(true);
+
+    const teamInvites = await byKey("teamInvites");
+    expect(teamInvites.get(JSON.stringify({ codeHash: 1 }))?.unique).toBe(true);
+    expect(teamInvites.has(JSON.stringify({ teamId: 1, createdAt: -1 }))).toBe(true);
+    expect(teamInvites.get(JSON.stringify({ expiresAt: 1 }))?.expireAfterSeconds).toBe(0);
 
     const players = await byKey("players");
     expect(players.get(JSON.stringify({ worldId: 1, playerId: 1 }))?.unique).toBe(true);
@@ -148,6 +162,38 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
       },
     ]);
 
+    const teamObjectId = new ObjectId();
+    const sampleInviteHash = "d".repeat(64);
+    await db.collection("teams").insertOne({
+      _id: teamObjectId,
+      worldId: "us145",
+      allianceId: 77,
+      name: "Grass Touchers",
+      createdAt: now,
+      createdBy: "admin-cli",
+    });
+    await db.collection("teamMemberships").insertOne({
+      teamId: teamObjectId,
+      worldId: "us145",
+      userId: userObjectId,
+      role: "leader",
+      joinedAt: now,
+    });
+    await db.collection("teamInvites").insertOne({
+      teamId: teamObjectId,
+      worldId: "us145",
+      codeHash: sampleInviteHash,
+      codePrefix: "AbC123",
+      createdByUserId: userObjectId,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 7 * 86400_000),
+      maxUses: 10,
+      useCount: 0,
+    });
+    await db
+      .collection("cityState")
+      .updateMany({ worldId: "us145", allianceId: 77 }, { $set: { teamId: teamObjectId } });
+
     const cutoff = new Date(now.getTime() - 60_000);
 
     const checks = [
@@ -198,6 +244,59 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
           .collection("refreshTokens")
           .find({ userId: userObjectId })
           .sort({ lastUsedAt: -1 }),
+      },
+      {
+        name: "POST /api/reports/cityStates batch lookup (own_only)",
+        cursor: db.collection("cityState").find({
+          worldId: "us145",
+          cityId: { $in: [100, 101, 102, 103, 104] },
+          "lastReportedBy._id": userId,
+        }),
+      },
+      {
+        name: "POST /api/reports/cityStates batch lookup (team_leader)",
+        cursor: db.collection("cityState").find({
+          worldId: "us145",
+          cityId: { $in: [100, 101, 102, 103, 104] },
+          $or: [
+            { "lastReportedBy._id": userId },
+            { teamId: teamObjectId, allianceId: 77 },
+          ],
+        }),
+      },
+      {
+        name: "cityState join backfill lookup",
+        cursor: db.collection("cityState").find({
+          worldId: "us145",
+          "lastReportedBy._id": userId,
+          allianceId: 77,
+        }),
+      },
+      {
+        name: "teams worldId+allianceId lookup",
+        cursor: db.collection("teams").find({ worldId: "us145", allianceId: 77 }),
+      },
+      {
+        name: "teamMemberships worldId+userId lookup",
+        cursor: db.collection("teamMemberships").find({ worldId: "us145", userId: userObjectId }),
+      },
+      {
+        name: "teamMemberships teamId+role leader check",
+        cursor: db
+          .collection("teamMemberships")
+          .find({ teamId: teamObjectId, role: "leader", userId: userObjectId }),
+      },
+      {
+        name: "teamMemberships userId lookup",
+        cursor: db.collection("teamMemberships").find({ userId: userObjectId }),
+      },
+      {
+        name: "teamInvites codeHash lookup",
+        cursor: db.collection("teamInvites").find({ codeHash: sampleInviteHash }),
+      },
+      {
+        name: "teamInvites teamId newest-first listing",
+        cursor: db.collection("teamInvites").find({ teamId: teamObjectId }).sort({ createdAt: -1 }),
       },
     ];
 

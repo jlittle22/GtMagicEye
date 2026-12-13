@@ -69,7 +69,7 @@ Once verified:
 
 ### IP addresses, sessions, and server logs
 
-- **Application rate limiting & login relay:** IP addresses used for login brute-force rate limiting (`POST /api/auth/login`) and short-lived cross-origin login relay tokens are held strictly in volatile server memory (RAM) and are never written to our database.
+- **Application rate limiting & login relay:** IP addresses used for brute-force rate limiting (on login, token refresh, and team-join endpoints) and short-lived cross-origin login relay tokens are held strictly in volatile server memory (RAM) and are never written to our database.
 - **Infrastructure logs:** Like any web service, HTTP requests to `magiceye.grasstouchers.gg` (including client IP addresses, request paths, and timestamps) and standard container output are logged automatically by Google Cloud Run / Google Cloud Logging for operational reliability and security, subject to the fixed retention window below.
 
 We do not use cookies, analytics trackers, advertising identifiers, or third-party tracking scripts.
@@ -91,21 +91,21 @@ Where EU/EEA or UK data protection law (GDPR / UK GDPR) applies, we rely on the 
 
 ## Who can see the data & strict no-sharing commitments
 
-### Visibility now
+### Individual visibility (default)
 
-Currently, report data is accessible **only** to:
+By default, when you have not joined a team for a given Grepolis world, report data you submit is accessible **only** to:
 
 - **You** (the submitting user)—you can query only your own submitted reports and city states (enforced server-side by account ID); and
 - **The project operator/administrator**, strictly as necessary to operate and maintain the service, prevent abuse, and fulfill user or InnoGames data requests.
 
-### Visibility once the "teams" feature exists
+### Invite-only teams (per-world, single-alliance)
 
-In the future, we plan to introduce an invite-only **teams** feature (following advance notice to both users and InnoGames). A team will be strictly scoped to a **single Grepolis alliance on a single world**. Once teams exist, report data you submit will be visible **only** to:
+GT Magic Eye supports invite-only **teams** strictly scoped to a **single Grepolis alliance on a single world**. If you explicitly choose to join a same-alliance team via a leader-issued invite code, aggregate city troop snapshots (`cityState`: native troop counts, aggregate support totals, and observation timestamps—not individual supporter breakdowns) for your cities in that alliance on that world are visible **only** to:
 
 - **You** (the submitting user); and
-- **Designated team leaders** of a same-alliance team that you explicitly choose to join.
+- **Designated team leaders** of that same-alliance team.
 
-If you leave or are removed from a team, team leaders will no longer have access to your data.
+If you leave or are removed from a team, your own access to that team (including any leader access) is revoked immediately and no future reports you submit will be shared with that team. Snapshots already submitted while you were on the team remain available to that team's leaders until they expire under our retention schedule (90 days / world close), are overwritten by a report submitted outside the team, or are deleted upon an erasure request (GDPR Art. 17).
 
 ### Specific no-sharing & prohibited-use commitments
 
@@ -136,9 +136,10 @@ We do **not** retain personal data indefinitely. Data is automatically deleted o
 | --- | --- | --- |
 | Historical troop reports (`reports`) | Up to **90 days** from submission, and permanently deleted within **30 days after the Grepolis world closes** | Automated MongoDB TTL index (`90d`) + world-close purge |
 | Current city & player projections (`cityState`, `players`) | Deleted within **30 days after the Grepolis world closes**, with a **90-day** inactivity safety cap | World-close purge + automated MongoDB TTL index (`90d`) |
-| User accounts (`users`) | Deleted after **12 months** of inactivity (measured by the most recent of login, report submission, or account creation), or sooner upon request—along with all submitted reports and projections | Periodic inactivity purge + on-demand deletion |
+| User accounts (`users`) | Deleted after **12 months** of inactivity (measured by the most recent of login, report submission, or account creation), or sooner upon request—along with all submitted reports, projections, and team memberships | Periodic inactivity purge + on-demand deletion |
+| Per-world teams, memberships & hashed invite codes (`teams`, `teamMemberships`, `teamInvites`) | Deleted within **30 days after the Grepolis world closes**; invite codes expire automatically after **1 hour to 30 days** (default **7 days**); memberships removed immediately when leaving or on account deletion | World-close purge + automated MongoDB TTL index on invites + on-demand removal |
 | Login relay sessions (`loginSessions`) | Maximum **5 minutes** (single-use; deleted immediately once retrieved) | In-memory TTL sweep |
-| Application rate-limiting counters (IP / username) | **15 minutes** (IP-based login rate limit) / **1 minute** (account-based report rate limit) | Volatile server RAM only (never stored in database) |
+| Application rate-limiting counters (IP / username) | **15 minutes** (IP-based login, refresh, and team-join limits) / **1 minute** (account-based report and batch city-state limits) | Volatile server RAM only (never stored in database) |
 | Infrastructure HTTP access & server logs (Google Cloud Logging) | **30 days** (includes client IP addresses and request metadata) | Automatic Google Cloud Logging log-bucket expiration |
 | Non-user opt-out suppression records (`suppressedPlayers`) | Kept only until the relevant Grepolis world closes (or until the player withdraws their objection) | World-close purge |
 | Database backups | No automated database backups are maintained; deletions take effect immediately in the active database | Immediate removal |
@@ -160,7 +161,7 @@ To exercise any of these rights, contact us using the details in **Data controll
 
 ## Security & data breaches
 
-We protect data using HTTPS/TLS encryption in transit, bcrypt password hashing, signed authentication tokens validated against live account ban and consent status on every request, strict per-user access scoping on report endpoints, and rate limiting against brute-force attacks. Because no online service can guarantee absolute security, please use a unique password for GT Magic Eye that you do not reuse on Grepolis or any other site.
+We protect data using HTTPS/TLS encryption in transit, bcrypt password hashing, signed authentication tokens validated against live account ban and consent status on every request, strict server-side access scoping (per-user by default, or per-world same-alliance team leader only where teammates explicitly opt in), and rate limiting against brute-force attacks. Because no online service can guarantee absolute security, please use a unique password for GT Magic Eye that you do not reuse on Grepolis or any other site.
 
 **Data breach notification:** If we become aware of a personal data breach affecting GT Magic Eye, we will immediately investigate and take steps to contain it. Where required by law (GDPR Art. 33), we will notify the competent data protection supervisory authority without undue delay and, where feasible, within **72 hours**. When a breach is likely to result in a risk to individuals, we will notify **affected users** without undue delay (via in-script/dashboard notice and direct contact channels) describing what happened, what data was affected, and steps taken. We will also **promptly notify InnoGames** of any data breach affecting Grepolis player data or the GT Magic Eye service.
 

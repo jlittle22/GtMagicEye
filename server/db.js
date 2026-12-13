@@ -46,6 +46,26 @@ export async function connectDb() {
   await db
     .collection('cityState')
     .createIndex({ worldId: 1, 'supportDetails.originPlayerId': 1 });
+  // Supports IXSCAN join-time backfill of a teammate's existing same-alliance
+  // cityState docs on a given world.
+  await db.collection('cityState').createIndex({ worldId: 1, 'lastReportedBy._id': 1 });
+  // Per-world, single-alliance teams (1 team per alliance per world).
+  await db.collection('teams').createIndex({ worldId: 1, allianceId: 1 }, { unique: true });
+  // Active team memberships: max 1 team per user per world (O(1) lookup on
+  // POST /api/reports and POST /api/reports/cityStates).
+  await db
+    .collection('teamMemberships')
+    .createIndex({ worldId: 1, userId: 1 }, { unique: true });
+  // Supports team roster listing, leader authorization checks, and sole-leader guard.
+  await db.collection('teamMemberships').createIndex({ teamId: 1, role: 1 });
+  // Supports GET /api/teams across all worlds and privacyOps.deleteUserData.
+  await db.collection('teamMemberships').createIndex({ userId: 1 });
+  // Hashed team invite codes (never stored plaintext).
+  await db.collection('teamInvites').createIndex({ codeHash: 1 }, { unique: true });
+  // Supports leader invite listing sorted newest-first.
+  await db.collection('teamInvites').createIndex({ teamId: 1, createdAt: -1 });
+  // Automated expiration at each invite's exact expiresAt timestamp.
+  await db.collection('teamInvites').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   // Same natural-key-constraint role as cityState's index, above — this is
   // the real Grepolis player identity (Game.player_id), not a stand-in.
   await db.collection('players').createIndex({ worldId: 1, playerId: 1 }, { unique: true });

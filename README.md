@@ -140,6 +140,10 @@ erDiagram
 - **`refreshTokens`** — hashed persistent login sessions (SHA-256 `tokenHash`, never plaintext),
   with a 90-day sliding inactivity TTL clamped to a 365-day ceiling from login, rotation + reuse
   detection, and a 20-session per-user cap.
+- **`teams`**, **`teamMemberships`**, **`teamInvites`** — per-world, single-alliance team records
+  (1 team per `{worldId, allianceId}`, max 1 team per `{worldId, userId}`), active member/leader
+  roles, and SHA-256 hashed leader-created invite codes (with automatic MongoDB TTL expiration).
+  Managed via `npm run manage-team` (admin CLI) and `/api/teams*` endpoints.
 
 ## Auth
 
@@ -191,13 +195,15 @@ popup boundary (COOP silently nulls `window.opener` even for a real user-clicked
 │   ├── index.js               Routes and report ingestion
 │   ├── db.js                   Mongo connection + index/TTL setup
 │   ├── auth.js                  Login/register (bcrypt + JWT)
+│   ├── teams.js                Per-world same-alliance teams, hashed invites, role-scoped cityStates resolution
 │   ├── loginSessions.js
 │   ├── privacyOps.js           DSAR export/delete, non-user suppression, retention purges
-│   ├── database/                 Zod schema per collection (users/reports/cityState/players/suppressedPlayers)
+│   ├── database/                 Zod schema per collection (users/reports/cityState/players/suppressedPlayers/refreshTokens/teams/teamMemberships/teamInvites)
 │   ├── middleware/                requireAuth, rate limiting
 │   └── public/                     Static pages: index.html, install.html, login.html, login-success.html, generated privacy.html
 ├── scripts/
 │   ├── createUser.js         CLI: create a users account
+│   ├── manageTeam.js         CLI: create teams, assign leader/member roles, remove members, list teams
 │   └── privacyOps.js         CLI: DSAR export/delete, suppression, world/inactivity purges, full wipe
 ├── build.cjs                esbuild bundling for src/ -> dist/grass-touchers.js
 ├── build-shell.cjs          Generates the installable *.user.js shell (dev + prod)
@@ -334,6 +340,13 @@ Canonical OpenAPI 3.1 contract: [`contracts/openapi.yaml`](./contracts/openapi.y
 | POST   | `/api/reports`                | Bearer JWT   | Rate-limited 200/min per account; strips suppressed |
 | GET    | `/api/reports/last`           | Bearer JWT   | `?cityId=&worldId=` — own last report time only     |
 | GET    | `/api/reports/cityState`      | Bearer JWT   | `?cityId=&worldId=` — own city native troops only   |
+| POST   | `/api/reports/cityStates`     | Bearer JWT   | Rate-limited 120/min per account; batch (1..500 cities) scoped to `own_only` or `team_leader` (no `supportDetails`) |
+| GET    | `/api/teams`                  | Bearer JWT   | Optional `?worldId=` — active team memberships      |
+| POST   | `/api/teams/join`             | Bearer JWT   | Rate-limited 20/15min per IP; redeem invite code    |
+| POST   | `/api/teams/:teamId/invites`  | Bearer JWT   | Team leader only; creates hashed invite (returns raw code once) |
+| GET    | `/api/teams/:teamId/invites`  | Bearer JWT   | Team leader only; lists non-secret invite metadata  |
+| DELETE | `/api/teams/:teamId/invites/:inviteId` | Bearer JWT | Team leader only; revokes an invite code         |
+| DELETE | `/api/teams/:teamId/membership` | Bearer JWT | Leave a team immediately (`409` if sole leader)     |
 
 ## Configuration reference
 

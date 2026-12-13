@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Grass Touchers Magic Eye API
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Canonical provider HTTP and JWT authentication contract for the Grass
     Touchers Magic Eye server (https://magiceye.grasstouchers.gg). Owned in
@@ -402,6 +402,405 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/reports/cityStates:
+    post:
+      operationId: batchGetCityStates
+      summary: Role-scoped batch read of latest city troop snapshots (up to 500 cityIds per call)
+      description: >
+        Returns a sparse map of latest cityState snapshots scoped to the caller's role on worldId.
+        Standard users (`own_only`) receive only cities they last reported. Active per-world team
+        leaders (`team_leader`) receive their own cities plus cities stamped with their teamId and
+        matching allianceId. Unauthorized and unindexed cities are both silently omitted.
+        `supportDetails` is never returned.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchCityStatesRequest"
+      responses:
+        "200":
+          description: Sparse map of authorized city snapshots and caller access scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchCityStatesResponse"
+        "400":
+          description: Invalid worldId, empty/oversized cityIds (>500), or invalid options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "429":
+          description: Too many batch city state requests (120/min per account)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Batch lookup failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/teams:
+    get:
+      operationId: listUserTeams
+      summary: List the authenticated user's active per-world team memberships
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: worldId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active team memberships for the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamsListResponse"
+        "400":
+          description: Invalid worldId filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Lookup failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/teams/join:
+    post:
+      operationId: joinTeamByInvite
+      summary: Redeem a leader-issued invite code to explicitly opt in to a same-alliance per-world team
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinTeamRequest"
+      responses:
+        "200":
+          description: Joined team (or already a member of this same team)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMembershipSummary"
+        "400":
+          description: Missing or blank invite code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Invalid, revoked, expired, or exhausted invite code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Already a member of a different team on this world
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "429":
+          description: Too many team join attempts (20/15m per IP)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Failed to join team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/teams/{teamId}/invites:
+    post:
+      operationId: createTeamInvite
+      summary: Create a hashed invite code for a team (active team leaders only; raw code returned once)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamInviteRequest"
+      responses:
+        "201":
+          description: Invite created with one-time raw code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamInviteCreatedResponse"
+        "400":
+          description: Invalid teamId, label, expiresInHours, or maxUses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned or caller is not an active leader of this team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Failed to create invite
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: listTeamInvites
+      summary: List non-secret invite metadata for a team (active team leaders only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Team invites sorted newest-first (never exposes raw codes or hashes)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamInvitesListResponse"
+        "400":
+          description: Invalid teamId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned or caller is not an active leader of this team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Failed to list invites
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/teams/{teamId}/invites/{inviteId}:
+    delete:
+      operationId: revokeTeamInvite
+      summary: Revoke a team invite code so it can no longer be redeemed (active team leaders only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: inviteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Invite revoked
+        "400":
+          description: Invalid teamId or inviteId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned or caller is not an active leader of this team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Invite not found on this team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Failed to revoke invite
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/teams/{teamId}/membership:
+    delete:
+      operationId: leaveTeam
+      summary: Leave a team immediately (revokes caller access and stops sharing future reports; preserves prior in-team snapshots for leaders)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Left team
+        "400":
+          description: Invalid teamId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Caller is not a member of this team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Sole team leader cannot leave via self-service API
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Failed to leave team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -652,6 +1051,267 @@ components:
           type:
             - string
             - "null"
+
+    BatchCityStatesMode:
+      type: string
+      enum:
+        - full
+        - coverage_only
+
+    BatchCityStatesRequest:
+      type: object
+      required:
+        - worldId
+        - cityIds
+      properties:
+        worldId:
+          type: string
+        cityIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: integer
+            minimum: 0
+        includeSupportTroops:
+          type: boolean
+        mode:
+          $ref: "#/components/schemas/BatchCityStatesMode"
+
+    OwnOnlyScope:
+      type: object
+      required:
+        - access
+      properties:
+        access:
+          type: string
+          enum:
+            - own_only
+
+    TeamLeaderScope:
+      type: object
+      required:
+        - access
+        - teamId
+        - teamName
+        - allianceId
+      properties:
+        access:
+          type: string
+          enum:
+            - team_leader
+        teamId:
+          type: string
+        teamName:
+          type: string
+        allianceId:
+          type: integer
+
+    BatchCityStatesScope:
+      oneOf:
+        - $ref: "#/components/schemas/OwnOnlyScope"
+        - $ref: "#/components/schemas/TeamLeaderScope"
+
+    BatchCityStateItem:
+      type: object
+      required:
+        - cityId
+        - observedAt
+        - lastReportedAt
+      properties:
+        cityId:
+          type: integer
+        observedAt:
+          type: string
+        lastReportedAt:
+          type: string
+        troops:
+          $ref: "#/components/schemas/TroopCounts"
+        supportTroops:
+          oneOf:
+            - $ref: "#/components/schemas/TroopCounts"
+            - type: "null"
+
+    BatchCityStatesResponse:
+      type: object
+      required:
+        - worldId
+        - generatedAt
+        - maxBatchSize
+        - scope
+        - cities
+      properties:
+        worldId:
+          type: string
+        generatedAt:
+          type: string
+        maxBatchSize:
+          type: integer
+        scope:
+          $ref: "#/components/schemas/BatchCityStatesScope"
+        cities:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BatchCityStateItem"
+
+    TeamRole:
+      type: string
+      enum:
+        - member
+        - leader
+
+    TeamMembershipSummary:
+      type: object
+      required:
+        - teamId
+        - worldId
+        - allianceId
+        - teamName
+        - role
+        - joinedAt
+      properties:
+        teamId:
+          type: string
+        worldId:
+          type: string
+        allianceId:
+          type: integer
+        teamName:
+          type: string
+        role:
+          $ref: "#/components/schemas/TeamRole"
+        joinedAt:
+          type: string
+
+    TeamsListResponse:
+      type: object
+      required:
+        - teams
+      properties:
+        teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMembershipSummary"
+
+    JoinTeamRequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+
+    CreateTeamInviteRequest:
+      type: object
+      properties:
+        label:
+          type:
+            - string
+            - "null"
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+        maxUses:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+
+    TeamInviteSummary:
+      type: object
+      required:
+        - id
+        - teamId
+        - worldId
+        - codePrefix
+        - label
+        - createdAt
+        - expiresAt
+        - maxUses
+        - useCount
+        - revokedAt
+      properties:
+        id:
+          type: string
+        teamId:
+          type: string
+        worldId:
+          type: string
+        codePrefix:
+          type: string
+        label:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        maxUses:
+          type:
+            - integer
+            - "null"
+        useCount:
+          type: integer
+        revokedAt:
+          type:
+            - string
+            - "null"
+
+    TeamInviteCreatedResponse:
+      type: object
+      required:
+        - id
+        - teamId
+        - worldId
+        - codePrefix
+        - label
+        - createdAt
+        - expiresAt
+        - maxUses
+        - useCount
+        - revokedAt
+        - code
+      properties:
+        id:
+          type: string
+        teamId:
+          type: string
+        worldId:
+          type: string
+        codePrefix:
+          type: string
+        label:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        maxUses:
+          type:
+            - integer
+            - "null"
+        useCount:
+          type: integer
+        revokedAt:
+          type:
+            - string
+            - "null"
+        code:
+          type: string
+
+    TeamInvitesListResponse:
+      type: object
+      required:
+        - invites
+      properties:
+        invites:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamInviteSummary"
 
     MagicEyeJwtClaims:
       type: object

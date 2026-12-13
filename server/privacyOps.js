@@ -34,7 +34,7 @@ export async function exportUserData(db, username) {
   if (!user) return null;
 
   const userIdStr = String(user._id);
-  const [players, cityStates, reports, activeSessions] = await Promise.all([
+  const [players, cityStates, reports, activeSessions, teamMemberships] = await Promise.all([
     db.collection("players").find({ submittedById: userIdStr }).toArray(),
     db.collection("cityState").find({ "lastReportedBy._id": userIdStr }).toArray(),
     db
@@ -47,6 +47,10 @@ export async function exportUserData(db, username) {
       .find({ userId: user._id }, { projection: { tokenHash: 0, previousTokenHash: 0 } })
       .sort({ lastUsedAt: -1 })
       .toArray(),
+    db
+      .collection("teamMemberships")
+      .find({ userId: user._id }, { projection: { invitedByCodeId: 0 } })
+      .toArray(),
   ]);
 
   return {
@@ -54,6 +58,7 @@ export async function exportUserData(db, username) {
     subject: { type: "user", username },
     account: user,
     activeSessions,
+    teamMemberships,
     players,
     cityStates,
     reports,
@@ -61,7 +66,8 @@ export async function exportUserData(db, username) {
 }
 
 // GDPR Art. 17 (erasure): deletes a GT Magic Eye account together with every
-// refresh session, report, cityState, and player projection for that account.
+// refresh session, team membership, user-created invite, report, cityState,
+// and player projection for that account.
 export async function deleteUserData(db, username, { dryRun = true } = {}) {
   const user = await db
     .collection("users")
@@ -71,13 +77,30 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
       dryRun,
       found: false,
       username,
-      counts: { users: 0, refreshTokens: 0, players: 0, cityState: 0, reports: 0 },
+      counts: {
+        users: 0,
+        refreshTokens: 0,
+        teamMemberships: 0,
+        teamInvites: 0,
+        players: 0,
+        cityState: 0,
+        reports: 0,
+      },
     };
   }
 
   const userIdStr = String(user._id);
-  const [refreshTokensCount, playersCount, cityStateCount, reportsCount] = await Promise.all([
+  const [
+    refreshTokensCount,
+    teamMembershipsCount,
+    teamInvitesCount,
+    playersCount,
+    cityStateCount,
+    reportsCount,
+  ] = await Promise.all([
     db.collection("refreshTokens").countDocuments({ userId: user._id }),
+    db.collection("teamMemberships").countDocuments({ userId: user._id }),
+    db.collection("teamInvites").countDocuments({ createdByUserId: user._id }),
     db.collection("players").countDocuments({ submittedById: userIdStr }),
     db.collection("cityState").countDocuments({ "lastReportedBy._id": userIdStr }),
     db.collection("reports").countDocuments({ "submittedBy._id": userIdStr }),
@@ -86,6 +109,8 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
   if (!dryRun) {
     await Promise.all([
       db.collection("refreshTokens").deleteMany({ userId: user._id }),
+      db.collection("teamMemberships").deleteMany({ userId: user._id }),
+      db.collection("teamInvites").deleteMany({ createdByUserId: user._id }),
       db.collection("reports").deleteMany({ "submittedBy._id": userIdStr }),
       db.collection("cityState").deleteMany({ "lastReportedBy._id": userIdStr }),
       db.collection("players").deleteMany({ submittedById: userIdStr }),
@@ -100,6 +125,8 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
     counts: {
       users: 1,
       refreshTokens: refreshTokensCount,
+      teamMemberships: teamMembershipsCount,
+      teamInvites: teamInvitesCount,
       players: playersCount,
       cityState: cityStateCount,
       reports: reportsCount,
@@ -267,20 +294,24 @@ export async function unsuppressPlayer(db, worldId, playerId) {
   return { worldId, playerId, removed: result.deletedCount > 0 };
 }
 
-// Deletes all world-scoped data (reports, cityState, players, suppressedPlayers)
-// within 30 days after a Grepolis world closes.
+// Deletes all world-scoped data (reports, cityState, players, suppressedPlayers,
+// teams, teamMemberships, teamInvites) within 30 days after a Grepolis world closes.
 export async function purgeWorld(db, worldId, { dryRun = true } = {}) {
   if (!worldId || typeof worldId !== "string") {
     throw new Error("worldId is required");
   }
 
   const filter = { worldId };
-  const [reports, cityState, players, suppressedPlayers] = await Promise.all([
-    db.collection("reports").countDocuments(filter),
-    db.collection("cityState").countDocuments(filter),
-    db.collection("players").countDocuments(filter),
-    db.collection("suppressedPlayers").countDocuments(filter),
-  ]);
+  const [reports, cityState, players, suppressedPlayers, teams, teamMemberships, teamInvites] =
+    await Promise.all([
+      db.collection("reports").countDocuments(filter),
+      db.collection("cityState").countDocuments(filter),
+      db.collection("players").countDocuments(filter),
+      db.collection("suppressedPlayers").countDocuments(filter),
+      db.collection("teams").countDocuments(filter),
+      db.collection("teamMemberships").countDocuments(filter),
+      db.collection("teamInvites").countDocuments(filter),
+    ]);
 
   if (!dryRun) {
     await Promise.all([
@@ -288,13 +319,24 @@ export async function purgeWorld(db, worldId, { dryRun = true } = {}) {
       db.collection("cityState").deleteMany(filter),
       db.collection("players").deleteMany(filter),
       db.collection("suppressedPlayers").deleteMany(filter),
+      db.collection("teams").deleteMany(filter),
+      db.collection("teamMemberships").deleteMany(filter),
+      db.collection("teamInvites").deleteMany(filter),
     ]);
   }
 
   return {
     dryRun,
     worldId,
-    counts: { reports, cityState, players, suppressedPlayers },
+    counts: {
+      reports,
+      cityState,
+      players,
+      suppressedPlayers,
+      teams,
+      teamMemberships,
+      teamInvites,
+    },
   };
 }
 
@@ -340,6 +382,9 @@ export async function wipeAllData(db, { dryRun = true } = {}) {
     "cityState",
     "players",
     "suppressedPlayers",
+    "teams",
+    "teamMemberships",
+    "teamInvites",
     "refreshTokens",
     "users",
   ];

@@ -3,7 +3,7 @@
  * GT Magic Eye — Userscript + Express/MongoDB Performance Probe (`perf-health`)
  *
  * Self-contained Node 22+ CDP + MongoDB performance & memory regression harness.
- * Evaluates all 17 budgets in `docs/perf/PERFORMANCE_BUDGETS.md`, compares against
+ * Evaluates all 18 budgets in `docs/perf/PERFORMANCE_BUDGETS.md`, compares against
  * `docs/perf/baseline.json`, prints a scored 0-100 PASS/WARN/FAIL table (or JSON),
  * and exits non-zero under `--strict` on critical failures.
  */
@@ -13,9 +13,11 @@ import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
+import { ObjectId } from "mongodb";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { connectDb, closeDb, getDb } from "../server/db.js";
 import { registerUser, loginUser, hashRefreshToken } from "../server/auth.js";
+import { createTeamWithLeader, createTeamInvite, hashInviteCode } from "../server/teams.js";
 import { createApp } from "../server/index.js";
 import {
   storeSessionToken,
@@ -235,8 +237,62 @@ async function measureApiAndDb({ localOrigin, token, refreshToken, userId, userO
     lastLatencies.push(dt);
   }
 
-  // 4. DB explain("executionStats") COLLSCAN & selectivity across hot queries
+  // 4. POST /api/reports/cityStates (500-city batch, team_leader scope) P95 across 15 requests
   const db = getDb();
+  const createdTeam = await createTeamWithLeader(db, {
+    worldId: "us145",
+    allianceId: 77,
+    name: "Perf Team",
+    leaderUsername: "perf_user",
+  });
+  const teamObjectId = new ObjectId(createdTeam.team.teamId);
+  const createdInvite = await createTeamInvite(db, createdTeam.team.teamId, userId, {
+    label: "Perf Invite",
+  });
+
+  const now = new Date();
+  const seededCityIds = Array.from({ length: 500 }, (_, i) => 50_000 + i);
+  await db.collection("cityState").insertMany(
+    seededCityIds.map((cityId, idx) => ({
+      worldId: "us145",
+      cityId,
+      allianceId: 77,
+      troops: { sword: 200 + (idx % 50), bireme: 100 },
+      supportTroops: { bireme: 50 },
+      lastObservedAt: now,
+      lastReportedAt: now,
+      lastReportedBy: {
+        _id: idx % 2 === 0 ? userId : new ObjectId().toString(),
+        username: idx % 2 === 0 ? "perf_user" : "perf_teammate",
+        approvedAt: null,
+        createdAt: now,
+        consentedAt: now,
+        consentedPolicyVersion: CURRENT_POLICY_VERSION,
+      },
+      teamId: teamObjectId,
+    })),
+  );
+
+  const cityStates500Latencies = [];
+  for (let i = 0; i < 15; i++) {
+    const t0 = performance.now();
+    const res = await fetch(`${localOrigin}/api/reports/cityStates`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ worldId: "us145", cityIds: seededCityIds }),
+    });
+    const dt = performance.now() - t0;
+    if (res.status !== 200) {
+      throw new Error(`500-city POST /api/reports/cityStates returned ${res.status}`);
+    }
+    const body = await res.json();
+    if (Object.keys(body.cities || {}).length !== 500) {
+      throw new Error(`Expected 500 cities in batch response, got ${Object.keys(body.cities || {}).length}`);
+    }
+    cityStates500Latencies.push(dt);
+  }
+
+  // 5. DB explain("executionStats") COLLSCAN & selectivity across hot queries
   await db.collection("suppressedPlayers").updateOne(
     { worldId: "us145", playerId: 999 },
     { $set: { worldId: "us145", playerId: 999, suppressedAt: new Date() } },
@@ -258,6 +314,21 @@ async function measureApiAndDb({ localOrigin, token, refreshToken, userId, userO
       .limit(1),
     db.collection("cityState").find({ worldId: "us145", allianceId: 77 }),
     db.collection("cityState").find({ cityId: 2000, worldId: "us145", "lastReportedBy._id": userId }),
+    db.collection("cityState").find({
+      worldId: "us145",
+      cityId: { $in: seededCityIds },
+      $or: [
+        { "lastReportedBy._id": userId },
+        { teamId: teamObjectId, allianceId: 77 },
+      ],
+    }),
+    db.collection("cityState").find({ worldId: "us145", "lastReportedBy._id": userId, allianceId: 77 }),
+    db.collection("teams").find({ worldId: "us145", allianceId: 77 }),
+    db.collection("teamMemberships").find({ worldId: "us145", userId: userObjectId }),
+    db.collection("teamMemberships").find({ teamId: teamObjectId, role: "leader", userId: userObjectId }),
+    db.collection("teamMemberships").find({ userId: userObjectId }),
+    db.collection("teamInvites").find({ codeHash: hashInviteCode(createdInvite.code) }),
+    db.collection("teamInvites").find({ teamId: teamObjectId }).sort({ createdAt: -1 }),
     db.collection("suppressedPlayers").find({
       $or: [{ worldId: "us145", playerId: { $in: [999, 888] } }],
     }),
@@ -282,6 +353,7 @@ async function measureApiAndDb({ localOrigin, token, refreshToken, userId, userO
     apiSingleP95Ms: percentile(singleLatencies, 95),
     apiBatch50P95Ms: percentile(batchLatencies, 95),
     apiLastP95Ms: percentile(lastLatencies, 95),
+    apiCityStates500P95Ms: percentile(cityStates500Latencies, 95),
     collscanCount,
     maxSelectivity,
   };
@@ -551,6 +623,7 @@ function compareBaseline(metrics) {
       ["apiSingleP95Ms", 0.25, 5],
       ["apiBatch50P95Ms", 0.25, 10],
       ["apiLastP95Ms", 0.25, 5],
+      ["apiCityStates500P95Ms", 0.25, 10],
       ["mutationBurstJsMs", 0.25, 2],
       ["scrapeP95Ms", 0.25, 1],
     ];
@@ -646,6 +719,8 @@ async function main() {
       reportsRateLimit: { max: 10_000 },
       loginRateLimit: { max: 10_000 },
       refreshRateLimit: { max: 10_000 },
+      cityStatesRateLimit: { max: 10_000 },
+      teamJoinRateLimit: { max: 10_000 },
     });
     server = await new Promise((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -799,6 +874,16 @@ async function main() {
         critical: false,
       }),
       evaluateCheck({
+        id: "api_city_states_500_p95",
+        category: "API",
+        label: "POST /api/reports/cityStates (500) P95",
+        value: apiDb.apiCityStates500P95Ms,
+        unit: "ms",
+        passMax: 150,
+        warnMax: 300,
+        critical: true,
+      }),
+      evaluateCheck({
         id: "db_collscan",
         category: "DB",
         label: "Hot query COLLSCAN count",
@@ -878,6 +963,7 @@ async function main() {
       apiSingleP95Ms: round(apiDb.apiSingleP95Ms, 2),
       apiBatch50P95Ms: round(apiDb.apiBatch50P95Ms, 2),
       apiLastP95Ms: round(apiDb.apiLastP95Ms, 2),
+      apiCityStates500P95Ms: round(apiDb.apiCityStates500P95Ms, 2),
       collscanCount: apiDb.collscanCount,
       maxSelectivity: round(apiDb.maxSelectivity, 2),
       coldStartMs: round(coldStartMs, 2),

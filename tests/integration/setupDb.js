@@ -27,6 +27,9 @@ export async function clearCollections() {
     "players",
     "suppressedPlayers",
     "refreshTokens",
+    "teams",
+    "teamMemberships",
+    "teamInvites",
   ]) {
     await db.collection(name).deleteMany({});
   }

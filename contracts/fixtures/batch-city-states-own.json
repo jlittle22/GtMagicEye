@@ -1,0 +1,27 @@
+{
+  "worldId": "us145",
+  "generatedAt": "2026-12-12T17:15:00.000Z",
+  "maxBatchSize": 500,
+  "scope": {
+    "access": "own_only"
+  },
+  "cities": {
+    "10123": {
+      "cityId": 10123,
+      "observedAt": "2026-12-12T14:20:00.000Z",
+      "lastReportedAt": "2026-12-12T14:20:02.000Z",
+      "troops": {
+        "sword": 420,
+        "bireme": 180
+      },
+      "supportTroops": null
+    },
+    "10124": {
+      "cityId": 10124,
+      "observedAt": "2026-12-12T14:25:00.000Z",
+      "lastReportedAt": "2026-12-12T14:25:01.000Z",
+      "troops": {},
+      "supportTroops": {}
+    }
+  }
+}

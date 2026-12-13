@@ -11,6 +11,7 @@ import {
 } from "../../server/index.js";
 import { getDb } from "../../server/db.js";
 import { registerUser, loginUser, signUserToken } from "../../server/auth.js";
+import { createTeamWithLeader } from "../../server/teams.js";
 import { CURRENT_POLICY_VERSION } from "../../shared/policy.js";
 import {
   startTestMongo,
@@ -575,6 +576,255 @@ describe("Provider OpenAPI Contract (contracts/openapi.yaml) & GT Map CORS", () 
           .expect(403),
       );
     });
+
+    it("validates POST /api/reports/cityStates and /api/teams* endpoints against OpenAPI v1.2.0", async () => {
+      // Unauthenticated -> 401
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(app).post("/api/reports/cityStates").send({ worldId: "us145", cityIds: [1] }).expect(401),
+      );
+      assertMatchesContract("GET", "/api/teams", await request(app).get("/api/teams").expect(401));
+      assertMatchesContract(
+        "POST",
+        "/api/teams/join",
+        await request(app).post("/api/teams/join").send({ code: "abc" }).expect(401),
+      );
+
+      // Unconsented -> 428
+      await registerUser("unconsented_teams", "Pass1234!");
+      const { token: unconsentedToken } = await loginUser("unconsented_teams", "Pass1234!");
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(app)
+          .post("/api/reports/cityStates")
+          .set("Authorization", `Bearer ${unconsentedToken}`)
+          .send({ worldId: "us145", cityIds: [1] })
+          .expect(428),
+      );
+      assertMatchesContract(
+        "GET",
+        "/api/teams",
+        await request(app)
+          .get("/api/teams")
+          .set("Authorization", `Bearer ${unconsentedToken}`)
+          .expect(428),
+      );
+
+      // Consented leader & member
+      const { token: leaderToken } = await createConsentedUser("contract_leader");
+      const { token: memberToken } = await createConsentedUser("contract_member");
+
+      // Invalid requests -> 400
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(app)
+          .post("/api/reports/cityStates")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .send({ worldId: "us145", cityIds: [] })
+          .expect(400),
+      );
+      assertMatchesContract(
+        "GET",
+        "/api/teams",
+        await request(app)
+          .get("/api/teams?worldId=bad-world!")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .expect(400),
+      );
+      assertMatchesContract(
+        "POST",
+        "/api/teams/join",
+        await request(app)
+          .post("/api/teams/join")
+          .set("Authorization", `Bearer ${memberToken}`)
+          .send({ code: "" })
+          .expect(400),
+      );
+      assertMatchesContract(
+        "POST",
+        "/api/teams/{teamId}/invites",
+        await request(app)
+          .post("/api/teams/not-an-object-id/invites")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .send({})
+          .expect(400),
+      );
+
+      // Submit report + own_only batch read
+      await request(app)
+        .post("/api/reports")
+        .set("Authorization", `Bearer ${memberToken}`)
+        .send({
+          scriptVersion: "0.1.0",
+          reports: [makeReport({ cityId: 101, worldId: "us145", allianceId: 77, supportTroops: { bireme: 20 } })],
+        })
+        .expect(204);
+
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(app)
+          .post("/api/reports/cityStates")
+          .set("Authorization", `Bearer ${memberToken}`)
+          .send({ worldId: "us145", cityIds: [101] })
+          .expect(200),
+      );
+
+      // Create team via helper -> leader creates/lists/revokes invites, member joins & leaves
+      const { team } = await createTeamWithLeader(getDb(), {
+        worldId: "us145",
+        allianceId: 77,
+        name: "Contract Team",
+        leaderUsername: "contract_leader",
+      });
+
+      assertMatchesContract(
+        "GET",
+        "/api/teams",
+        await request(app)
+          .get("/api/teams?worldId=us145")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .expect(200),
+      );
+
+      const createdInvite = await request(app)
+        .post(`/api/teams/${team.teamId}/invites`)
+        .set("Authorization", `Bearer ${leaderToken}`)
+        .send({ label: "Main", expiresInHours: 24, maxUses: 10 })
+        .expect(201);
+      assertMatchesContract("POST", "/api/teams/{teamId}/invites", createdInvite);
+
+      assertMatchesContract(
+        "GET",
+        "/api/teams/{teamId}/invites",
+        await request(app)
+          .get(`/api/teams/${team.teamId}/invites`)
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .expect(200),
+      );
+
+      // Non-leader forbidden -> 403
+      assertMatchesContract(
+        "GET",
+        "/api/teams/{teamId}/invites",
+        await request(app)
+          .get(`/api/teams/${team.teamId}/invites`)
+          .set("Authorization", `Bearer ${memberToken}`)
+          .expect(403),
+      );
+
+      // Join -> 200
+      assertMatchesContract(
+        "POST",
+        "/api/teams/join",
+        await request(app)
+          .post("/api/teams/join")
+          .set("Authorization", `Bearer ${memberToken}`)
+          .send({ code: createdInvite.body.code })
+          .expect(200),
+      );
+
+      // Leader batch read (full + coverage_only) -> 200
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(app)
+          .post("/api/reports/cityStates")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .send({ worldId: "us145", cityIds: [101] })
+          .expect(200),
+      );
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(app)
+          .post("/api/reports/cityStates")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .send({ worldId: "us145", cityIds: [101], mode: "coverage_only" })
+          .expect(200),
+      );
+
+      // Revoke invite -> 204; unknown invite -> 404
+      assertMatchesContract(
+        "DELETE",
+        "/api/teams/{teamId}/invites/{inviteId}",
+        await request(app)
+          .delete(`/api/teams/${team.teamId}/invites/${createdInvite.body.id}`)
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .expect(204),
+      );
+      assertMatchesContract(
+        "DELETE",
+        "/api/teams/{teamId}/invites/{inviteId}",
+        await request(app)
+          .delete(`/api/teams/${team.teamId}/invites/675b8c9d1a2b3c4d5e6f7099`)
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .expect(404),
+      );
+
+      // Sole leader leave -> 409; member leave -> 204; second member leave -> 404
+      assertMatchesContract(
+        "DELETE",
+        "/api/teams/{teamId}/membership",
+        await request(app)
+          .delete(`/api/teams/${team.teamId}/membership`)
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .expect(409),
+      );
+      assertMatchesContract(
+        "DELETE",
+        "/api/teams/{teamId}/membership",
+        await request(app)
+          .delete(`/api/teams/${team.teamId}/membership`)
+          .set("Authorization", `Bearer ${memberToken}`)
+          .expect(204),
+      );
+      assertMatchesContract(
+        "DELETE",
+        "/api/teams/{teamId}/membership",
+        await request(app)
+          .delete(`/api/teams/${team.teamId}/membership`)
+          .set("Authorization", `Bearer ${memberToken}`)
+          .expect(404),
+      );
+
+      // Rate-limited batch read & team join -> 429
+      const limitedApp = createApp({
+        cityStatesRateLimit: { max: 1, windowMs: 60_000 },
+        teamJoinRateLimit: { max: 1, windowMs: 60_000 },
+      });
+      await request(limitedApp)
+        .post("/api/reports/cityStates")
+        .set("Authorization", `Bearer ${leaderToken}`)
+        .send({ worldId: "us145", cityIds: [101] })
+        .expect(200);
+      assertMatchesContract(
+        "POST",
+        "/api/reports/cityStates",
+        await request(limitedApp)
+          .post("/api/reports/cityStates")
+          .set("Authorization", `Bearer ${leaderToken}`)
+          .send({ worldId: "us145", cityIds: [101] })
+          .expect(429),
+      );
+      await request(limitedApp)
+        .post("/api/teams/join")
+        .set("Authorization", `Bearer ${memberToken}`)
+        .send({ code: "bad-1" })
+        .expect(404);
+      assertMatchesContract(
+        "POST",
+        "/api/teams/join",
+        await request(limitedApp)
+          .post("/api/teams/join")
+          .set("Authorization", `Bearer ${memberToken}`)
+          .send({ code: "bad-2" })
+          .expect(429),
+      );
+    });
   });
 
   describe("3. GT Map CORS & optional CORS_EXTRA_ORIGINS", () => {
@@ -656,6 +906,9 @@ describe("Provider OpenAPI Contract (contracts/openapi.yaml) & GT Map CORS", () 
     const fixtureSchemas = [
       ["auth-token.json", "TokenResponse"],
       ["auth-tokens.json", "AuthTokensResponse"],
+      ["batch-city-states-coverage.json", "BatchCityStatesResponse"],
+      ["batch-city-states-leader.json", "BatchCityStatesResponse"],
+      ["batch-city-states-own.json", "BatchCityStatesResponse"],
       ["city-state-empty.json", "CityStateResponse"],
       ["city-state.json", "CityStateResponse"],
       ["consent-granted.json", "ConsentResponse"],
@@ -667,6 +920,10 @@ describe("Provider OpenAPI Contract (contracts/openapi.yaml) & GT Map CORS", () 
       ["last-report.json", "LastReportResponse"],
       ["policy-status-upcoming.json", "PolicyStatusResponse"],
       ["policy-status.json", "PolicyStatusResponse"],
+      ["team-invite-created.json", "TeamInviteCreatedResponse"],
+      ["team-invites-list.json", "TeamInvitesListResponse"],
+      ["team-membership.json", "TeamMembershipSummary"],
+      ["teams-list.json", "TeamsListResponse"],
     ];
 
     it("validates every golden fixture file and embedded JWT fixture claims", () => {

@@ -1,0 +1,25 @@
+{
+  "worldId": "us145",
+  "generatedAt": "2026-12-12T17:15:00.000Z",
+  "maxBatchSize": 500,
+  "scope": {
+    "access": "team_leader",
+    "teamId": "675b8c9d1a2b3c4d5e6f7081",
+    "teamName": "Grass Touchers",
+    "allianceId": 77
+  },
+  "cities": {
+    "10123": {
+      "cityId": 10123,
+      "observedAt": "2026-12-12T14:20:00.000Z",
+      "lastReportedAt": "2026-12-12T14:20:02.000Z",
+      "troops": {
+        "sword": 420,
+        "bireme": 180
+      },
+      "supportTroops": {
+        "bireme": 650
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "invites": [
+    {
+      "id": "675b8c9d1a2b3c4d5e6f7082",
+      "teamId": "675b8c9d1a2b3c4d5e6f7081",
+      "worldId": "us145",
+      "codePrefix": "AbC123",
+      "label": "Ocean 55 Defense",
+      "createdAt": "2026-12-12T15:00:00.000Z",
+      "expiresAt": "2026-12-19T15:00:00.000Z",
+      "maxUses": 25,
+      "useCount": 3,
+      "revokedAt": null
+    }
+  ]
+}

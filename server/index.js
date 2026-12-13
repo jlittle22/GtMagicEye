@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import { ObjectId } from "mongodb";
+import { z } from "zod";
 import { ReportPayload } from "../shared/payload.js";
 import { reportContentSignature } from "../shared/reportDedup.js";
 import { CURRENT_POLICY_VERSION, UPCOMING_POLICY_NOTICE } from "../shared/policy.js";
@@ -18,8 +19,22 @@ import {
   createReportsLimiter,
   createLoginLimiter,
   createRefreshLimiter,
+  createCityStatesLimiter,
+  createTeamJoinLimiter,
 } from "./middleware/rateLimit.js";
 import { stripUndefined, stripSuppressedSupport } from "./ingestHelpers.js";
+import {
+  MAX_CITY_STATES_BATCH,
+  normalizeWorldId,
+  resolveReportTeamsByWorld,
+  resolveCityStatesScope,
+  listUserTeams,
+  createTeamInvite,
+  listTeamInvites,
+  revokeTeamInvite,
+  joinTeamByInviteCode,
+  leaveTeam,
+} from "./teams.js";
 
 export const GREPOLIS_CORS_ORIGIN = /^https:\/\/([a-z0-9-]+\.)+grepolis\.com$/i;
 export const GT_MAP_CORS_ORIGIN = "https://map.grasstouchers.gg";
@@ -103,6 +118,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // unchanged data, not a cross-user race.
 export const REPORT_DEDUPE_WINDOW_MS = 60 * 1000;
 
+const BatchCityStatesRequestSchema = z.object({
+  worldId: z.string(),
+  cityIds: z.array(z.number().int().nonnegative().safe()).min(1).max(MAX_CITY_STATES_BATCH),
+  includeSupportTroops: z.boolean().optional(),
+  mode: z.enum(["full", "coverage_only"]).optional(),
+});
+
 /**
  * Builds the Express application without opening a listening socket so
  * integration tests and probes can bind to ephemeral ports cleanly.
@@ -112,6 +134,8 @@ export const REPORT_DEDUPE_WINDOW_MS = 60 * 1000;
  *   loginRateLimit?: Record<string, any>,
  *   refreshRateLimit?: Record<string, any>,
  *   reportsRateLimit?: Record<string, any>,
+ *   cityStatesRateLimit?: Record<string, any>,
+ *   teamJoinRateLimit?: Record<string, any>,
  * }} [options]
  */
 export function createApp({
@@ -119,11 +143,15 @@ export function createApp({
   loginRateLimit = {},
   refreshRateLimit = {},
   reportsRateLimit = {},
+  cityStatesRateLimit = {},
+  teamJoinRateLimit = {},
 } = {}) {
   const app = express();
   const loginLimiter = createLoginLimiter(loginRateLimit);
   const refreshLimiter = createRefreshLimiter(refreshRateLimit);
   const reportsLimiter = createReportsLimiter(reportsRateLimit);
+  const cityStatesLimiter = createCityStatesLimiter(cityStatesRateLimit);
+  const teamJoinLimiter = createTeamJoinLimiter(teamJoinRateLimit);
 
   // Cloud Run sits behind Google's front-end proxy — without this, req.ip
   // (and thus IP-keyed rate limiting) sees the proxy's address for every
@@ -292,14 +320,19 @@ export function createApp({
 
     let docs;
     try {
-      docs = payload.reports.map((report) =>
-        ReportDocument.parse({
+      docs = payload.reports.map((report) => {
+        const normalizedWorldId = normalizeWorldId(report.worldId);
+        if (!normalizedWorldId) {
+          throw new Error("valid alphanumeric worldId is required");
+        }
+        return ReportDocument.parse({
           scriptVersion: payload.scriptVersion,
           ...report,
+          worldId: normalizedWorldId,
           insertedAt,
           submittedBy: req.user,
-        })
-      );
+        });
+      });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }
@@ -406,7 +439,27 @@ export function createApp({
     // so its cityState upsert refreshes everything except lastReportId,
     // which keeps pointing at whichever report actually backs it.
     try {
+      const reportWorlds = [...new Set(docs.map((doc) => doc.worldId))];
+      const activeTeamsByWorld = await resolveReportTeamsByWorld(
+        getDb(),
+        req.user._id,
+        reportWorlds
+      );
+
       const cityStateOps = docs.map((doc) => {
+        const activeTeam = activeTeamsByWorld.get(doc.worldId);
+        // Stamp teamId only when the submitter belongs to an active team on
+        // this world AND the reported city's allianceId matches that team's
+        // allianceId. Explicitly write `null` otherwise (preserved by
+        // stripUndefined) so leaving a team or switching alliances clears any
+        // prior team association.
+        const teamId =
+          activeTeam &&
+          typeof doc.allianceId === "number" &&
+          doc.allianceId === activeTeam.allianceId
+            ? activeTeam.teamId
+            : null;
+
         const candidate = CityStateDocument.parse({
           worldId: doc.worldId,
           cityId: doc.cityId,
@@ -423,11 +476,26 @@ export function createApp({
           lastReportedAt: insertedAt,
           lastReportId: doc._id,
           lastReportedBy: doc.submittedBy,
+          teamId,
         });
+
+        // Preserve stripUndefined() partial-upsert semantics for optional city
+        // metadata (cityName, playerId, allianceId, x, y, lastReportId), while
+        // explicitly clearing per-observation support snapshot fields when the
+        // incoming report was scraped without them (e.g. Defense tab closed) so
+        // stale support counts are never double-counted alongside merged troops.
+        /** @type {Record<string, string>} */
+        const unsetFields = {};
+        if (doc.supportTroops === undefined) unsetFields.supportTroops = "";
+        if (doc.supportDetails === undefined) unsetFields.supportDetails = "";
+
         return {
           updateOne: {
             filter: { worldId: doc.worldId, cityId: doc.cityId },
-            update: { $set: stripUndefined(candidate) },
+            update: {
+              $set: stripUndefined(candidate),
+              ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
+            },
             upsert: true,
           },
         };
@@ -533,6 +601,197 @@ export function createApp({
     } catch (err) {
       console.error("[server] failed to look up city state", err);
       res.status(500).json({ error: "failed to look up city state" });
+    }
+  });
+
+  // Role-scoped batch city intel read for GT Map Scenario Analysis.
+  // - Standard users (`own_only`) receive ONLY their own indexed cities.
+  // - Active per-world team leaders (`team_leader`) receive their own cities
+  //   plus cities stamped with their team's `teamId` and matching `allianceId`.
+  // - Unauthorized / enemy cities are silently omitted (indistinguishable from
+  //   unindexed cities). `supportDetails` is never projected or returned.
+  app.post("/api/reports/cityStates", requireAuth, cityStatesLimiter, async (req, res) => {
+    const parsed = BatchCityStatesRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: `invalid cityStates request (worldId and 1..${MAX_CITY_STATES_BATCH} integer cityIds required)`,
+      });
+    }
+
+    const worldId = normalizeWorldId(parsed.data.worldId);
+    if (!worldId) {
+      return res.status(400).json({ error: "valid alphanumeric worldId is required" });
+    }
+
+    const uniqueCityIds = [...new Set(parsed.data.cityIds)];
+    const includeSupportTroops = parsed.data.includeSupportTroops ?? true;
+    const mode = parsed.data.mode ?? "full";
+
+    try {
+      const db = getDb();
+      const { scope, team } = await resolveCityStatesScope(db, req.user._id, worldId);
+
+      const filter = team
+        ? {
+            worldId,
+            cityId: { $in: uniqueCityIds },
+            $or: [
+              { "lastReportedBy._id": req.user._id },
+              { teamId: team._id, allianceId: team.allianceId },
+            ],
+          }
+        : {
+            worldId,
+            cityId: { $in: uniqueCityIds },
+            "lastReportedBy._id": req.user._id,
+          };
+
+      const projection =
+        mode === "coverage_only"
+          ? { _id: 0, cityId: 1, lastObservedAt: 1, lastReportedAt: 1 }
+          : includeSupportTroops
+            ? {
+                _id: 0,
+                cityId: 1,
+                lastObservedAt: 1,
+                lastReportedAt: 1,
+                troops: 1,
+                supportTroops: 1,
+              }
+            : { _id: 0, cityId: 1, lastObservedAt: 1, lastReportedAt: 1, troops: 1 };
+
+      const rows = await db.collection("cityState").find(filter, { projection }).toArray();
+
+      /** @type {Record<string, any>} */
+      const cities = {};
+      for (const row of rows) {
+        /** @type {Record<string, any>} */
+        const item = {
+          cityId: row.cityId,
+          observedAt: new Date(row.lastObservedAt).toISOString(),
+          lastReportedAt: new Date(row.lastReportedAt).toISOString(),
+        };
+        if (mode === "full") {
+          item.troops = row.troops || {};
+          if (includeSupportTroops) {
+            item.supportTroops = row.supportTroops !== undefined ? row.supportTroops : null;
+          }
+        }
+        cities[String(row.cityId)] = item;
+      }
+
+      res.status(200).json({
+        worldId,
+        generatedAt: new Date().toISOString(),
+        maxBatchSize: MAX_CITY_STATES_BATCH,
+        scope,
+        cities,
+      });
+    } catch (err) {
+      console.error("[server] failed to look up batch city states", err);
+      res.status(500).json({ error: "failed to look up batch city states" });
+    }
+  });
+
+  // Lists the authenticated user's active per-world team memberships.
+  app.get("/api/teams", requireAuth, async (req, res) => {
+    let worldId;
+    if (req.query.worldId !== undefined) {
+      worldId = normalizeWorldId(req.query.worldId);
+      if (!worldId) {
+        return res.status(400).json({ error: "valid alphanumeric worldId is required" });
+      }
+    }
+
+    try {
+      const teams = await listUserTeams(
+        getDb(),
+        req.user._id,
+        worldId ? { worldId } : {}
+      );
+      res.status(200).json({ teams });
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[server] failed to list user teams", err);
+      res.status(500).json({ error: "failed to list teams" });
+    }
+  });
+
+  // Redeems a leader-issued invite code to explicitly opt in to a same-alliance
+  // per-world team.
+  app.post("/api/teams/join", requireAuth, teamJoinLimiter, async (req, res) => {
+    try {
+      const membership = await joinTeamByInviteCode(getDb(), req.user._id, req.body?.code);
+      res.status(200).json(membership);
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[server] failed to join team", err);
+      res.status(500).json({ error: "failed to join team" });
+    }
+  });
+
+  // Creates a hashed invite code for `:teamId` (active team leaders only).
+  app.post("/api/teams/:teamId/invites", requireAuth, async (req, res) => {
+    if (
+      req.body !== undefined &&
+      (typeof req.body !== "object" || req.body === null || Array.isArray(req.body))
+    ) {
+      return res.status(400).json({ error: "request body must be a JSON object" });
+    }
+    try {
+      const invite = await createTeamInvite(
+        getDb(),
+        req.params.teamId,
+        req.user._id,
+        req.body || {}
+      );
+      res.status(201).json(invite);
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[server] failed to create team invite", err);
+      res.status(500).json({ error: "failed to create team invite" });
+    }
+  });
+
+  // Lists non-secret invite metadata for `:teamId` (active team leaders only).
+  app.get("/api/teams/:teamId/invites", requireAuth, async (req, res) => {
+    try {
+      const invites = await listTeamInvites(getDb(), req.params.teamId, req.user._id);
+      res.status(200).json({ invites });
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[server] failed to list team invites", err);
+      res.status(500).json({ error: "failed to list team invites" });
+    }
+  });
+
+  // Revokes a team invite code (active team leaders only).
+  app.delete("/api/teams/:teamId/invites/:inviteId", requireAuth, async (req, res) => {
+    try {
+      await revokeTeamInvite(
+        getDb(),
+        req.params.teamId,
+        req.params.inviteId,
+        req.user._id
+      );
+      res.status(204).end();
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[server] failed to revoke team invite", err);
+      res.status(500).json({ error: "failed to revoke team invite" });
+    }
+  });
+
+  // Leaves `:teamId` immediately (revokes caller's team/leader access and stops
+  // sharing future reports; preserves prior in-team snapshots for team leaders).
+  app.delete("/api/teams/:teamId/membership", requireAuth, async (req, res) => {
+    try {
+      await leaveTeam(getDb(), req.params.teamId, req.user._id);
+      res.status(204).end();
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      console.error("[server] failed to leave team", err);
+      res.status(500).json({ error: "failed to leave team" });
     }
   });
 

@@ -25,6 +25,7 @@ Run locally via:
 | **API** | `POST /api/reports` (1 city) P95 | `<= 80 ms` | `80–150 ms` | `> 150 ms` | No | Responsive index button feedback |
 | **API** | `POST /api/reports` (50-city batch) P95 | `<= 200 ms` | `200–400 ms` | `> 400 ms` | Yes | Exposes N+1 dedup query regressions |
 | **API** | `GET /api/reports/last` P95 | `<= 50 ms` | `50–120 ms` | `> 120 ms` | No | Fired on every city switch |
+| **API** | `POST /api/reports/cityStates` (500-city batch) P95 | `<= 150 ms` | `150–300 ms` | `> 300 ms` | Yes | Protects GT Map Scenario Analysis `< 300 ms` target |
 | **DB** | Hot query `COLLSCAN` count (`explain("executionStats")`) | `0` | — | `>= 1` | Yes | Prevents Atlas CPU spikes as `reports` grows |
 | **DB** | Index selectivity (`totalDocsExamined / max(1, nReturned)`) | `<= 5` | `5–20` | `> 20` | No | Catches degraded compound index order |
 | **Server** | Express cold-start boot to `/api/policy/status` `200` | `<= 1500 ms` | `1500–3000 ms` | `> 3000 ms` | No | Cloud Run scale-from-zero responsiveness |
@@ -35,7 +36,7 @@ Run locally via:
 
 ## Health Score Calculation (`0–100`)
 
-- Each of the 17 checks contributes equally to a 100-point score:
+- Each of the 18 checks contributes equally to a 100-point score:
   - `PASS`: `100%` of check weight
   - `WARN`: `60%` of check weight
   - `FAIL`: `0%` of check weight

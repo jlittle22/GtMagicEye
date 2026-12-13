@@ -41,4 +41,10 @@ export const CityStateDocument = z.object({
   // got inserted.
   lastReportId: z.instanceof(ObjectId).optional(),
   lastReportedBy: ReportSubmitterDocument,
+  // Stamped with the submitter's active same-alliance team ObjectId on ingest
+  // (or backfilled on team join). Explicitly set to `null` (preserved by
+  // stripUndefined) whenever the submitter is not in a matching same-alliance
+  // team so post-departure or post-alliance-switch reports never remain visible
+  // to the old team's leaders.
+  teamId: z.instanceof(ObjectId).nullable().optional(),
 });
