@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { connectDb, closeDb, getDb } from "../server/db.js";
-import { registerUser, loginUser } from "../server/auth.js";
+import { registerUser, loginUser, hashRefreshToken } from "../server/auth.js";
 import { createApp } from "../server/index.js";
 import {
   storeSessionToken,
@@ -142,7 +142,7 @@ async function measureColdStartMs(mongoUri) {
   }
 }
 
-async function measureApiAndDb({ localOrigin, token, userId }) {
+async function measureApiAndDb({ localOrigin, token, refreshToken, userId, userObjectId }) {
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${token}`,
@@ -261,6 +261,9 @@ async function measureApiAndDb({ localOrigin, token, userId }) {
     db.collection("suppressedPlayers").find({
       $or: [{ worldId: "us145", playerId: { $in: [999, 888] } }],
     }),
+    db.collection("refreshTokens").find({ tokenHash: hashRefreshToken(refreshToken) }),
+    db.collection("refreshTokens").find({ previousTokenHash: hashRefreshToken("probe-prev") }),
+    db.collection("refreshTokens").find({ userId: userObjectId }).sort({ lastUsedAt: -1 }),
   ];
 
   let collscanCount = 0;
@@ -635,13 +638,14 @@ async function main() {
         { username: "perf_user" },
         { $set: { consentedAt: new Date(), consentedPolicyVersion: CURRENT_POLICY_VERSION } },
       );
-    const token = await loginUser("perf_user", "PerfPass123!");
+    const { token, refreshToken } = await loginUser("perf_user", "PerfPass123!");
     const user = await getDb().collection("users").findOne({ username: "perf_user" });
     const userId = String(user._id);
 
     const app = createApp({
       reportsRateLimit: { max: 10_000 },
       loginRateLimit: { max: 10_000 },
+      refreshRateLimit: { max: 10_000 },
     });
     server = await new Promise((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -650,7 +654,13 @@ async function main() {
     const localOrigin = `http://127.0.0.1:${addr.port}`;
 
     // 3. Measure API + DB explain plans
-    const apiDb = await measureApiAndDb({ localOrigin, token, userId });
+    const apiDb = await measureApiAndDb({
+      localOrigin,
+      token,
+      refreshToken,
+      userId,
+      userObjectId: user._id,
+    });
 
     // 4. Measure loginSessions cap under 1,250 abandoned sessions
     clearAllSessions();

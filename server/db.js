@@ -68,6 +68,20 @@ export async function connectDb() {
   await db
     .collection('suppressedPlayers')
     .createIndex({ worldId: 1, playerId: 1 }, { unique: true });
+  // Persistent hashed refresh sessions (sliding 90d TTL clamped at 365d max).
+  await db.collection('refreshTokens').createIndex({ tokenHash: 1 }, { unique: true });
+  // Sparse unique index skips unrotated documents (Zod enforces optional
+  // 64-char hex string — never null) and serves plain `{ previousTokenHash }`
+  // equality lookups via IXSCAN/EXPRESS_IXSCAN (unlike $type partial filters,
+  // which require repeating $type in the query predicate to avoid COLLSCAN).
+  await db
+    .collection('refreshTokens')
+    .createIndex({ previousTokenHash: 1 }, { unique: true, sparse: true });
+  // Supports per-user session cap eviction (oldest lastUsedAt), ban revocation,
+  // and account-deletion cleanup via IXSCAN.
+  await db.collection('refreshTokens').createIndex({ userId: 1, lastUsedAt: 1 });
+  // Automated expiration at each session's exact sliding/clamped expiresAt.
+  await db.collection('refreshTokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   return db;
 }
 

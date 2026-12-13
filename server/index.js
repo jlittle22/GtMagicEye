@@ -8,13 +8,17 @@ import { ReportPayload } from "../shared/payload.js";
 import { reportContentSignature } from "../shared/reportDedup.js";
 import { CURRENT_POLICY_VERSION, UPCOMING_POLICY_NOTICE } from "../shared/policy.js";
 import { connectDb, getDb } from "./db.js";
-import { loginUser, signUserToken } from "./auth.js";
+import { loginUser, refreshUserSession, signUserToken } from "./auth.js";
 import { requireAuth, requireAuthIgnoreConsent } from "./middleware/requireAuth.js";
-import { storeSessionToken, consumeSessionToken } from "./loginSessions.js";
+import { storeSessionToken, consumeSessionData } from "./loginSessions.js";
 import { ReportDocument } from "./database/reportDocument.js";
 import { CityStateDocument } from "./database/cityStateDocument.js";
 import { PlayerDocument } from "./database/playerDocument.js";
-import { createReportsLimiter, createLoginLimiter } from "./middleware/rateLimit.js";
+import {
+  createReportsLimiter,
+  createLoginLimiter,
+  createRefreshLimiter,
+} from "./middleware/rateLimit.js";
 import { stripUndefined, stripSuppressedSupport } from "./ingestHelpers.js";
 
 export const GREPOLIS_CORS_ORIGIN = /^https:\/\/([a-z0-9-]+\.)+grepolis\.com$/i;
@@ -72,16 +76,19 @@ export const REPORT_DEDUPE_WINDOW_MS = 60 * 1000;
  * @param {{
  *   corsOrigin?: RegExp | string | string[] | boolean,
  *   loginRateLimit?: Record<string, any>,
+ *   refreshRateLimit?: Record<string, any>,
  *   reportsRateLimit?: Record<string, any>,
  * }} [options]
  */
 export function createApp({
   corsOrigin = GREPOLIS_CORS_ORIGIN,
   loginRateLimit = {},
+  refreshRateLimit = {},
   reportsRateLimit = {},
 } = {}) {
   const app = express();
   const loginLimiter = createLoginLimiter(loginRateLimit);
+  const refreshLimiter = createRefreshLimiter(refreshRateLimit);
   const reportsLimiter = createReportsLimiter(reportsRateLimit);
 
   // Cloud Run sits behind Google's front-end proxy — without this, req.ip
@@ -132,28 +139,46 @@ export function createApp({
     }
 
     try {
-      const token = await loginUser(username, password);
-      res.status(200).json({ token });
+      const { token, refreshToken } = await loginUser(username, password);
+      res.status(200).json({ token, refreshToken });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/auth/refresh", refreshLimiter, async (req, res) => {
+    const { refreshToken } = req.body || {};
+    if (typeof refreshToken !== "string" || !refreshToken) {
+      return res.status(400).json({ error: "refreshToken is required" });
+    }
+
+    try {
+      const rotated = await refreshUserSession(refreshToken);
+      res.status(200).json(rotated);
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message });
     }
   });
 
   app.post("/api/auth/session/:sessionId", (req, res) => {
-    const { token } = req.body || {};
+    const { token, refreshToken } = req.body || {};
     if (!token) {
       return res.status(400).json({ error: "token is required" });
     }
-    storeSessionToken(req.params.sessionId, token);
+    storeSessionToken(
+      req.params.sessionId,
+      token,
+      typeof refreshToken === "string" ? refreshToken : null
+    );
     res.status(204).end();
   });
 
   app.get("/api/auth/session/:sessionId", (req, res) => {
-    const token = consumeSessionToken(req.params.sessionId);
-    if (!token) {
+    const session = consumeSessionData(req.params.sessionId);
+    if (!session) {
       return res.status(404).json({ error: "not ready" });
     }
-    res.status(200).json({ token });
+    res.status(200).json(session);
   });
 
   // Grants consent for CURRENT_POLICY_VERSION. A no-op (returns the existing

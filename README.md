@@ -137,12 +137,18 @@ erDiagram
 - **`suppressedPlayers`** — minimal `{worldId, playerId, suppressedAt}` opt-out list for non-user
   players who exercised their right to object (GDPR Art. 21); stripped from `supportDetails` on
   ingest and wiped when the world closes.
+- **`refreshTokens`** — hashed persistent login sessions (SHA-256 `tokenHash`, never plaintext),
+  with a 90-day sliding inactivity TTL clamped to a 365-day ceiling from login, rotation + reuse
+  detection, and a 20-session per-user cap.
 
 ## Auth
 
-The userscript authenticates with a JWT (`server/auth.js`, verified on every request by
-`server/middleware/requireAuth.js`). Because it runs on `grepolis.com` — a different origin from
-the API — it can't just do a same-page login form.
+The userscript authenticates with a short-lived `1h` access JWT (`server/auth.js`, verified on every
+request against live MongoDB account/consent state by `server/middleware/requireAuth.js`) paired with
+a rotatable opaque refresh token (`90d` sliding inactivity window, `365d` max ceiling, up to `20`
+concurrent sessions per user). Because it runs on `grepolis.com` — a different origin from the API —
+initial sign-in uses a popup + relay tab, and subsequent hourly renewals happen silently via
+`POST /api/auth/refresh` (serialized across tabs on the same origin with Web Locks).
 
 ```mermaid
 sequenceDiagram
@@ -153,11 +159,14 @@ sequenceDiagram
     U->>U: generate a random sessionId
     U->>L: window.open("/login?session=...")
     L->>S: POST /api/auth/login (username/password)
-    S-->>L: { token }
-    L->>S: POST /api/auth/session/:sessionId { token }
+    S-->>L: { token, refreshToken }
+    L->>S: POST /api/auth/session/:sessionId { token, refreshToken }
     U->>S: GET /api/auth/session/:sessionId (polls every 1.5s)
-    S-->>U: { token }
-    U->>U: store token in localStorage (grepolis.com origin)
+    S-->>U: { token, refreshToken }
+    U->>U: store token + refreshToken in localStorage (grepolis.com origin)
+    Note over U,S: Before 1h access JWT expires (<= 60s skew)
+    U->>S: POST /api/auth/refresh { refreshToken }
+    S-->>U: { token, refreshToken } (rotated)
 ```
 
 `server/loginSessions.js` is what bridges the popup and the polling tab: an in-memory,
@@ -314,8 +323,9 @@ still JS running in the user's own browser, inspectable via devtools regardless)
 | GET    | `/login/success`              | —            | Post-login confirmation page                       |
 | GET    | `/privacy`                    | —            | Privacy policy (generated from `PRIVACY.md`)       |
 | GET    | `/api/policy/status`          | —            | Active policy version + optional advance notice    |
-| POST   | `/api/auth/login`             | —            | Rate-limited 10/15min per IP; returns `{ token }`  |
-| POST   | `/api/auth/session/:sessionId`| —            | Stashes a token for the polling userscript tab      |
+| POST   | `/api/auth/login`             | —            | Rate-limited 10/15min per IP; returns `{ token, refreshToken }` |
+| POST   | `/api/auth/refresh`           | —            | Rate-limited 60/15min per IP; rotates `{ token, refreshToken }` |
+| POST   | `/api/auth/session/:sessionId`| —            | Stashes `{ token, refreshToken? }` for the polling userscript tab |
 | GET    | `/api/auth/session/:sessionId`| —            | Polled by the userscript; 404 until claimed         |
 | POST   | `/api/consent`                | Bearer JWT   | Records consent for `CURRENT_POLICY_VERSION`        |
 | DELETE | `/api/consent`                | Bearer JWT   | Withdraws consent immediately                       |

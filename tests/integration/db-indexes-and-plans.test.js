@@ -26,7 +26,7 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
     await stopTestMongo(mongod);
   });
 
-  it("creates every required unique index and 90-day TTL index across all 5 collections", async () => {
+  it("creates every required unique index and TTL index across all 6 collections", async () => {
     const db = getDb();
 
     const byKey = async (col) => {
@@ -70,6 +70,14 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
 
     const suppressed = await byKey("suppressedPlayers");
     expect(suppressed.get(JSON.stringify({ worldId: 1, playerId: 1 }))?.unique).toBe(true);
+
+    const refreshTokens = await byKey("refreshTokens");
+    expect(refreshTokens.get(JSON.stringify({ tokenHash: 1 }))?.unique).toBe(true);
+    const prevIdx = refreshTokens.get(JSON.stringify({ previousTokenHash: 1 }));
+    expect(prevIdx?.unique).toBe(true);
+    expect(prevIdx?.sparse).toBe(true);
+    expect(refreshTokens.has(JSON.stringify({ userId: 1, lastUsedAt: 1 }))).toBe(true);
+    expect(refreshTokens.get(JSON.stringify({ expiresAt: 1 }))?.expireAfterSeconds).toBe(0);
   });
 
   it("executes all hot queries via IXSCAN with zero COLLSCAN", async () => {
@@ -114,6 +122,32 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
       { worldId: "us145", playerId: 902, suppressedAt: now },
     ]);
 
+    const userObjectId = new ObjectId(userId);
+    const sampleHash = "a".repeat(64);
+    const samplePrevHash = "b".repeat(64);
+    await db.collection("refreshTokens").insertMany([
+      {
+        userId: userObjectId,
+        familyId: "fam-1",
+        tokenHash: sampleHash,
+        previousTokenHash: samplePrevHash,
+        rotatedAt: now,
+        createdAt: now,
+        lastUsedAt: now,
+        expiresAt: new Date(now.getTime() + 90 * 86400_000),
+        maxExpiresAt: new Date(now.getTime() + 365 * 86400_000),
+      },
+      {
+        userId: userObjectId,
+        familyId: "fam-2",
+        tokenHash: "c".repeat(64),
+        createdAt: now,
+        lastUsedAt: new Date(now.getTime() - 10_000),
+        expiresAt: new Date(now.getTime() + 90 * 86400_000),
+        maxExpiresAt: new Date(now.getTime() + 365 * 86400_000),
+      },
+    ]);
+
     const cutoff = new Date(now.getTime() - 60_000);
 
     const checks = [
@@ -150,12 +184,30 @@ describe("MongoDB indexes, TTLs & hot query IXSCAN gate (zero COLLSCAN)", () => 
           $or: [{ worldId: "us145", playerId: { $in: [901, 902, 903] } }],
         }),
       },
+      {
+        name: "refreshTokens tokenHash lookup",
+        cursor: db.collection("refreshTokens").find({ tokenHash: sampleHash }),
+      },
+      {
+        name: "refreshTokens previousTokenHash lookup",
+        cursor: db.collection("refreshTokens").find({ previousTokenHash: samplePrevHash }),
+      },
+      {
+        name: "refreshTokens per-user cap/eviction lookup",
+        cursor: db
+          .collection("refreshTokens")
+          .find({ userId: userObjectId })
+          .sort({ lastUsedAt: -1 }),
+      },
     ];
 
     for (const check of checks) {
       const explained = await check.cursor.explain("executionStats");
       const stages = collectStages(explained.queryPlanner?.winningPlan);
-      expect(stages, `${check.name} should use IXSCAN`).toContain("IXSCAN");
+      expect(
+        stages.some((s) => s === "IXSCAN" || s === "EXPRESS_IXSCAN"),
+        `${check.name} should use IXSCAN/EXPRESS_IXSCAN (got ${JSON.stringify(stages)})`,
+      ).toBe(true);
       expect(stages, `${check.name} must not COLLSCAN`).not.toContain("COLLSCAN");
     }
   });

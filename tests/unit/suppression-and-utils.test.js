@@ -3,6 +3,7 @@ import { stripUndefined, stripSuppressedSupport } from "../../server/ingestHelpe
 import {
   storeSessionToken,
   consumeSessionToken,
+  consumeSessionData,
   getSessionCount,
   clearAllSessions,
   MAX_SESSIONS,
@@ -84,6 +85,13 @@ describe("server/loginSessions", () => {
     storeSessionToken("sess-b", "jwt-b");
     vi.advanceTimersByTime(TTL_MS + 1);
     expect(consumeSessionToken("sess-b")).toBeNull();
+
+    storeSessionToken("sess-c", "jwt-c", "refresh-c");
+    expect(consumeSessionData("sess-c")).toEqual({ token: "jwt-c", refreshToken: "refresh-c" });
+    expect(consumeSessionData("sess-c")).toBeNull();
+
+    storeSessionToken("sess-d", "jwt-d");
+    expect(consumeSessionData("sess-d")).toEqual({ token: "jwt-d" });
   });
 
   it("enforces bounded memory cap under 1,000+ abandoned sessions", () => {

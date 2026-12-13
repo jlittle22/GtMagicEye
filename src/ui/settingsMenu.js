@@ -7,7 +7,7 @@ import {
 } from "./theme.js";
 import logoIcon from "../../assets/logo-icon.png";
 import { FEATURE_FLAGS, setFeatureFlag } from "../featureFlags.js";
-import { getStoredToken } from "../auth.js";
+import { getStoredToken, getStoredRefreshToken } from "../auth.js";
 import { decodeJwtPayload } from "../jwt.js";
 import { CURRENT_POLICY_VERSION } from "../../shared/policy.js";
 import {
@@ -155,6 +155,7 @@ function buildPanel() {
   panel.appendChild(dangerZoneSubtitle);
 
   const consentToken = getStoredToken();
+  const hasAuth = Boolean(consentToken || getStoredRefreshToken());
   const consentPayload = decodeJwtPayload(consentToken);
   const consented =
     Boolean(consentPayload?.consentedAt) &&
@@ -166,14 +167,14 @@ function buildPanel() {
     "align-items:center",
     "gap:8px",
     "margin-bottom:4px",
-    consentToken ? "cursor:pointer" : "cursor:not-allowed",
+    hasAuth ? "cursor:pointer" : "cursor:not-allowed",
   ].join(";");
-  if (!consentToken) consentRow.title = "Log in first to manage consent";
+  if (!hasAuth) consentRow.title = "Log in first to manage consent";
 
   const consentCheckbox = document.createElement("input");
   consentCheckbox.type = "checkbox";
   consentCheckbox.checked = consented;
-  consentCheckbox.disabled = !consentToken;
+  consentCheckbox.disabled = !hasAuth;
 
   const consentLabel = document.createElement("span");
   consentLabel.textContent = "Consent to privacy policy";
@@ -184,7 +185,7 @@ function buildPanel() {
 
   consentCheckbox.addEventListener("change", async () => {
     const token = getStoredToken();
-    if (!token) {
+    if (!token && !getStoredRefreshToken()) {
       consentCheckbox.checked = false;
       return;
     }

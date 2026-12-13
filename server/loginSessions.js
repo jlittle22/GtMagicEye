@@ -1,7 +1,7 @@
 // In-memory, single-instance store bridging the login page (which has the
-// token) and the polling Grepolis tab (which doesn't share an origin with
+// tokens) and the polling Grepolis tab (which doesn't share an origin with
 // it, so postMessage/localStorage can't cross that gap reliably — see COOP).
-const sessions = new Map(); // sessionId -> { token, expiresAt }
+const sessions = new Map(); // sessionId -> { token, refreshToken, expiresAt }
 export const TTL_MS = 5 * 60 * 1000;
 export const MAX_SESSIONS = 1000;
 
@@ -11,7 +11,12 @@ export function sweepExpiredSessions(now = Date.now()) {
   }
 }
 
-export function storeSessionToken(sessionId, token) {
+/**
+ * @param {string} sessionId
+ * @param {string} token
+ * @param {string | null} [refreshToken]
+ */
+export function storeSessionToken(sessionId, token, refreshToken = null) {
   const now = Date.now();
   // Refresh insertion order if updating an existing sessionId so LRU/FIFO
   // eviction below always targets the oldest untouched session.
@@ -25,18 +30,38 @@ export function storeSessionToken(sessionId, token) {
       sessions.delete(oldestKey);
     }
   }
-  sessions.set(sessionId, { token, expiresAt: now + TTL_MS });
+  sessions.set(sessionId, {
+    token,
+    refreshToken: refreshToken || null,
+    expiresAt: now + TTL_MS,
+  });
 }
 
-// Single-use: deletes the entry once a token is actually handed back, so a
+// Single-use: deletes the entry once tokens are actually handed back, so a
 // guessed/leaked sessionId can't be replayed after the real client consumes it.
-export function consumeSessionToken(sessionId) {
+/**
+ * @param {string} sessionId
+ * @returns {{ token: string, refreshToken?: string } | null}
+ */
+export function consumeSessionData(sessionId) {
   const entry = sessions.get(sessionId);
   if (!entry) return null;
 
   sessions.delete(sessionId);
   if (Date.now() > entry.expiresAt) return null;
-  return entry.token;
+  return entry.refreshToken
+    ? { token: entry.token, refreshToken: entry.refreshToken }
+    : { token: entry.token };
+}
+
+/**
+ * Backwards-compatible wrapper returning only the access token string.
+ * @param {string} sessionId
+ * @returns {string | null}
+ */
+export function consumeSessionToken(sessionId) {
+  const data = consumeSessionData(sessionId);
+  return data ? data.token : null;
 }
 
 export function getSessionCount() {

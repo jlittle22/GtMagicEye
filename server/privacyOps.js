@@ -25,8 +25,8 @@ function subtractRemovedSupport(doc, removed) {
 }
 
 // GDPR Art. 15 (access) + Art. 20 (data portability): returns a structured
-// JSON bundle of everything stored for a GT Magic Eye account, omitting only
-// passwordHash.
+// JSON bundle of everything stored for a GT Magic Eye account, omitting
+// credential secrets (passwordHash and refresh-token hashes).
 export async function exportUserData(db, username) {
   const user = await db
     .collection("users")
@@ -34,7 +34,7 @@ export async function exportUserData(db, username) {
   if (!user) return null;
 
   const userIdStr = String(user._id);
-  const [players, cityStates, reports] = await Promise.all([
+  const [players, cityStates, reports, activeSessions] = await Promise.all([
     db.collection("players").find({ submittedById: userIdStr }).toArray(),
     db.collection("cityState").find({ "lastReportedBy._id": userIdStr }).toArray(),
     db
@@ -42,12 +42,18 @@ export async function exportUserData(db, username) {
       .find({ "submittedBy._id": userIdStr })
       .sort({ insertedAt: -1 })
       .toArray(),
+    db
+      .collection("refreshTokens")
+      .find({ userId: user._id }, { projection: { tokenHash: 0, previousTokenHash: 0 } })
+      .sort({ lastUsedAt: -1 })
+      .toArray(),
   ]);
 
   return {
     exportedAt: new Date().toISOString(),
     subject: { type: "user", username },
     account: user,
+    activeSessions,
     players,
     cityStates,
     reports,
@@ -55,7 +61,7 @@ export async function exportUserData(db, username) {
 }
 
 // GDPR Art. 17 (erasure): deletes a GT Magic Eye account together with every
-// report, cityState, and player projection submitted by that account.
+// refresh session, report, cityState, and player projection for that account.
 export async function deleteUserData(db, username, { dryRun = true } = {}) {
   const user = await db
     .collection("users")
@@ -65,12 +71,13 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
       dryRun,
       found: false,
       username,
-      counts: { users: 0, players: 0, cityState: 0, reports: 0 },
+      counts: { users: 0, refreshTokens: 0, players: 0, cityState: 0, reports: 0 },
     };
   }
 
   const userIdStr = String(user._id);
-  const [playersCount, cityStateCount, reportsCount] = await Promise.all([
+  const [refreshTokensCount, playersCount, cityStateCount, reportsCount] = await Promise.all([
+    db.collection("refreshTokens").countDocuments({ userId: user._id }),
     db.collection("players").countDocuments({ submittedById: userIdStr }),
     db.collection("cityState").countDocuments({ "lastReportedBy._id": userIdStr }),
     db.collection("reports").countDocuments({ "submittedBy._id": userIdStr }),
@@ -78,6 +85,7 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
 
   if (!dryRun) {
     await Promise.all([
+      db.collection("refreshTokens").deleteMany({ userId: user._id }),
       db.collection("reports").deleteMany({ "submittedBy._id": userIdStr }),
       db.collection("cityState").deleteMany({ "lastReportedBy._id": userIdStr }),
       db.collection("players").deleteMany({ submittedById: userIdStr }),
@@ -91,6 +99,7 @@ export async function deleteUserData(db, username, { dryRun = true } = {}) {
     username,
     counts: {
       users: 1,
+      refreshTokens: refreshTokensCount,
       players: playersCount,
       cityState: cityStateCount,
       reports: reportsCount,
@@ -326,7 +335,14 @@ export async function purgeInactiveUsers(
 
 // Full emergency / shutdown / InnoGames-request wipe of all collected data.
 export async function wipeAllData(db, { dryRun = true } = {}) {
-  const collections = ["reports", "cityState", "players", "suppressedPlayers", "users"];
+  const collections = [
+    "reports",
+    "cityState",
+    "players",
+    "suppressedPlayers",
+    "refreshTokens",
+    "users",
+  ];
   const counts = {};
   for (const name of collections) {
     counts[name] = await db.collection(name).countDocuments({});

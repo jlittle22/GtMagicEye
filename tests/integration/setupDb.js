@@ -20,7 +20,14 @@ export async function stopTestMongo(mongod) {
 
 export async function clearCollections() {
   const db = getDb();
-  for (const name of ["users", "reports", "cityState", "players", "suppressedPlayers"]) {
+  for (const name of [
+    "users",
+    "reports",
+    "cityState",
+    "players",
+    "suppressedPlayers",
+    "refreshTokens",
+  ]) {
     await db.collection(name).deleteMany({});
   }
 }
@@ -38,9 +45,9 @@ export async function createConsentedUser(username, password = "Password123!") {
         },
       },
     );
-  const token = await loginUser(username, password);
+  const { token, refreshToken } = await loginUser(username, password);
   const user = await getDb().collection("users").findOne({ username });
-  return { user, token };
+  return { user, token, refreshToken };
 }
 
 export function makeReport(overrides = {}) {

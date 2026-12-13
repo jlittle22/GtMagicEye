@@ -35,10 +35,11 @@ const obfuscate = process.argv.includes("--obfuscate");
 /** @type {import("javascript-obfuscator").ObfuscatorOptions} */
 const OBFUSCATOR_OPTIONS = {
   compact: true,
+  seed: 42,
   identifierNamesGenerator: "hexadecimal",
   stringArray: true,
   stringArrayEncoding: ["base64"],
-  stringArrayThreshold: 0.75,
+  stringArrayThreshold: 0.6,
   // Don't double-base64-encode embedded PNG data URLs (saves ~12 KB and
   // keeps obfuscated output size deterministic across runs).
   reservedStrings: ["^data:image/"],

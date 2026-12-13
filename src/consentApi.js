@@ -1,14 +1,55 @@
-import { setStoredToken } from "./auth.js";
+import {
+  setStoredToken,
+  getStoredRefreshToken,
+  isTokenExpiringSoon,
+  refreshStoredSession,
+} from "./auth.js";
 
 // __API_BASE__ is injected at build time from config.cjs (see build.cjs).
 const API_BASE = __API_BASE__;
 
 async function callConsentEndpoint(method, token) {
   try {
-    const res = await fetch(`${API_BASE}/api/consent`, {
+    let activeToken = token;
+    let attemptedRefresh = false;
+
+    if ((!activeToken || isTokenExpiringSoon(activeToken)) && getStoredRefreshToken()) {
+      attemptedRefresh = true;
+      const refreshed = await refreshStoredSession(API_BASE, { failedAccessToken: activeToken });
+      if (refreshed.status === "refreshed" && refreshed.token) {
+        activeToken = refreshed.token;
+      } else if (
+        refreshed.status === "banned" ||
+        refreshed.status === "unauthorized" ||
+        !activeToken ||
+        isTokenExpiringSoon(activeToken, 0)
+      ) {
+        // Token is unusable or account is banned/unauthorized — abort cleanly
+        // rather than sending a doomed /api/consent call or double-refreshing.
+        return null;
+      }
+      // On transient_error where activeToken is merely within the 60s skew
+      // window (not yet expired), allow one attempt with activeToken.
+    }
+
+    if (!activeToken) return null;
+
+    let res = await fetch(`${API_BASE}/api/consent`, {
       method,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${activeToken}` },
     });
+
+    if (res.status === 401 && !attemptedRefresh && getStoredRefreshToken()) {
+      const refreshed = await refreshStoredSession(API_BASE, { failedAccessToken: activeToken });
+      if (refreshed.status === "refreshed" && refreshed.token) {
+        activeToken = refreshed.token;
+        res = await fetch(`${API_BASE}/api/consent`, {
+          method,
+          headers: { Authorization: `Bearer ${activeToken}` },
+        });
+      }
+    }
+
     if (!res.ok) return null;
     const data = await res.json();
     setStoredToken(data.token);

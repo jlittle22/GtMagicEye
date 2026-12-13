@@ -27,5 +27,19 @@ export function createLoginLimiter(overrides = {}) {
   });
 }
 
+// IP-keyed guard against refresh-token flooding while remaining generous enough
+// for users behind shared NAT running multiple worlds/tabs.
+export function createRefreshLimiter(overrides = {}) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "too many refresh attempts, try again later" },
+    ...overrides,
+  });
+}
+
 export const reportsLimiter = createReportsLimiter();
 export const loginLimiter = createLoginLimiter();
+export const refreshLimiter = createRefreshLimiter();

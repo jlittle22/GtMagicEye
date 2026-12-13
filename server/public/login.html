@@ -132,7 +132,10 @@
             return fetch("/api/auth/session/" + encodeURIComponent(sessionId), {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token: data.token }),
+              body: JSON.stringify({
+                token: data.token,
+                refreshToken: data.refreshToken,
+              }),
             }).then(function (res) {
               if (!res.ok) {
                 throw new Error("Could not complete login handoff. Please try again.");

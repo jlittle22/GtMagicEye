@@ -5,8 +5,13 @@ import { CURRENT_POLICY_VERSION } from "../shared/policy.js";
 import {
   getStoredToken,
   setStoredToken,
+  getStoredRefreshToken,
+  setStoredAuth,
+  hasCurrentTokenShape,
+  isTokenExpiringSoon,
   generateSessionId,
-  pollForToken,
+  pollForSession,
+  refreshStoredSession,
 } from "./auth.js";
 import { showLoginLink, hideLoginLink } from "./ui/loginPrompt.js";
 import { showConsentPrompt } from "./ui/consentPrompt.js";
@@ -69,12 +74,13 @@ const API_BASE = __API_BASE__;
 // the same modal if the user closed it without finishing.
 let pendingLogin = null;
 let pendingLoginUrl = null;
+// Tab-scoped suppression after a 403 ban response so subsequent city switches
+// (checkCityStaleness) do not pop the login modal in a loop. Cleared only if
+// the user explicitly clicks the toolbar "!" warning and completes a new login.
+let accountBannedThisSession = false;
 
-// Reuses the same "!" toolbar marker for two different blocking reasons —
-// not logged in, or consent declined this session — since only one can ever
-// apply at a time (declining consent requires a token to have logged in
-// with in the first place). Declined-consent takes the click straight to
-// the settings panel's checkbox rather than the login flow.
+// Reuses the same "!" toolbar marker for blocking auth/consent states —
+// declined consent, banned account, or not logged in.
 function refreshAuthWarningIndicator() {
   if (hasDeclinedConsentThisSession()) {
     setAuthWarningVisible(
@@ -85,7 +91,16 @@ function refreshAuthWarningIndicator() {
     return;
   }
 
-  setAuthWarningVisible(!getStoredToken(), promptLogin);
+  if (accountBannedThisSession) {
+    setAuthWarningVisible(
+      true,
+      promptLogin,
+      "Account banned — click to log in with another account",
+    );
+    return;
+  }
+
+  setAuthWarningVisible(!getStoredToken() && !getStoredRefreshToken(), promptLogin);
 }
 
 // Only pops the modal open when a *new* login attempt starts — concurrent
@@ -99,10 +114,11 @@ function ensureLoginInFlight() {
     pendingLoginUrl = `${API_BASE}/login?session=${encodeURIComponent(sessionId)}`;
     showLoginLink(pendingLoginUrl);
 
-    pendingLogin = pollForToken(API_BASE, sessionId)
-      .then((polledToken) => {
-        setStoredToken(polledToken);
-        return polledToken;
+    pendingLogin = pollForSession(API_BASE, sessionId)
+      .then((session) => {
+        accountBannedThisSession = false;
+        setStoredAuth(session);
+        return session.token;
       })
       .catch((err) => {
         logger.error("login failed or timed out", err);
@@ -159,8 +175,21 @@ async function requestConsent(token, { isUpdate = false, policyVersion = CURRENT
     let res = await postConsent(token);
 
     if (res.status === 401) {
-      token = await ensureLoginInFlight();
-      if (!token) return null;
+      const refreshed = await refreshStoredSession(API_BASE, { failedAccessToken: token });
+      if (refreshed.status === "banned") {
+        accountBannedThisSession = true;
+        refreshAuthWarningIndicator();
+        return null;
+      }
+      refreshAuthWarningIndicator();
+      if (refreshed.status === "refreshed" && refreshed.token) {
+        token = refreshed.token;
+      } else if (refreshed.status === "transient_error") {
+        return null;
+      } else {
+        token = await ensureLoginInFlight();
+        if (!token) return null;
+      }
       res = await postConsent(token);
     }
 
@@ -215,25 +244,43 @@ function ensureConsentInFlight(
   return pendingConsent;
 }
 
-// A token minted before consentedAt/consentedPolicyVersion existed on the JWT
-// has no such keys at all (not even null) — decoding it can't tell "not
-// consented" apart from "this token predates the claims entirely". Catching
-// that distinction here, before ever showing the consent prompt, keeps the
-// two steps in a sane order: force a real re-login first, then ask for consent.
-function hasCurrentTokenShape(token) {
-  const payload = decodeJwtPayload(token);
-  return !!payload && "consentedAt" in payload && "consentedPolicyVersion" in payload;
+async function resolveAccessTokenAfterFailure(failedAccessToken) {
+  const refreshed = await refreshStoredSession(API_BASE, { failedAccessToken });
+  if (refreshed.status === "banned") {
+    accountBannedThisSession = true;
+    refreshAuthWarningIndicator();
+    logger.warn("account banned; cleared stored auth");
+    return null;
+  }
+  refreshAuthWarningIndicator();
+  if (refreshed.status === "refreshed" && refreshed.token) {
+    return refreshed.token;
+  }
+  if (refreshed.status === "transient_error") {
+    logger.warn("token refresh failed transiently; keeping session");
+    return null;
+  }
+  return await ensureLoginInFlight();
 }
 
 export async function authenticatedFetch(makeRequest) {
   // A decline is scoped to this session (see setDeclinedConsentThisSession)
   // and means the script is fully disabled until a new one starts — no
   // requests at all, not even a login check, rather than re-prompting.
-  if (hasDeclinedConsentThisSession()) return null;
+  if (hasDeclinedConsentThisSession() || accountBannedThisSession) return null;
 
   let token = getStoredToken();
+  const hasRefresh = Boolean(getStoredRefreshToken());
+
   if (!token || !hasCurrentTokenShape(token)) {
-    token = await ensureLoginInFlight();
+    token = hasRefresh
+      ? await resolveAccessTokenAfterFailure(token)
+      : await ensureLoginInFlight();
+    if (!token) return null;
+  } else if (hasRefresh && isTokenExpiringSoon(token)) {
+    // Proactive renewal avoids routine 401 console/network noise once the
+    // short-lived access token approaches or passes its 1h expiry.
+    token = await resolveAccessTokenAfterFailure(token);
     if (!token) return null;
   }
 
@@ -242,15 +289,29 @@ export async function authenticatedFetch(makeRequest) {
 
   let res = await makeRequest(token);
 
+  if (res.status === 403) {
+    accountBannedThisSession = true;
+    refreshAuthWarningIndicator();
+    return res;
+  }
+
   if (res.status === 401) {
-    token = await ensureLoginInFlight();
+    token = await resolveAccessTokenAfterFailure(token);
     if (!token) return null;
 
     token = await ensureConsentInFlight(token);
     if (!token) return null;
 
     res = await makeRequest(token);
-  } else if (res.status === 428) {
+  }
+
+  if (res.status === 403) {
+    accountBannedThisSession = true;
+    refreshAuthWarningIndicator();
+    return res;
+  }
+
+  if (res.status === 428) {
     const body = await res.json().catch(() => ({}));
     token = await ensureConsentInFlight(token, {
       forcePrompt: true,

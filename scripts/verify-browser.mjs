@@ -218,7 +218,25 @@ async function runGrepolisE2E({ browser, localOrigin, modeLabel, username, passw
       `Freshly indexed city should not show 'Index needed!': ${tooltipAfterIndex}`,
     );
 
-    // 5. Open City Report window and confirm troops render
+    // 5. Verify refresh token was stored on login, expire access token locally,
+    // and open City Report window to prove silent proactive refresh rotates
+    // gt_refresh_token with 0 login modals and 0 HTTP >= 400 errors.
+    const initialRefreshToken = await page.evaluate(`localStorage.getItem("gt_refresh_token")`);
+    assert(
+      typeof initialRefreshToken === "string" && initialRefreshToken.length >= 32,
+      `Expected gt_refresh_token in localStorage after login (${modeLabel})`,
+    );
+
+    await page.evaluate(`(() => {
+      const current = localStorage.getItem("gt_auth_token");
+      const [hdr, payloadB64, sig] = current.split(".");
+      const padded = payloadB64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (payloadB64.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded));
+      payload.exp = Math.floor(Date.now() / 1000) - 60;
+      const nextPayload = btoa(JSON.stringify(payload)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+      localStorage.setItem("gt_auth_token", hdr + "." + nextPayload + "." + sig);
+    })()`);
+
     await page.evaluate(`document.getElementById("gt-city-report-btn").click()`);
     await waitForCondition(
       () =>
@@ -226,7 +244,20 @@ async function runGrepolisE2E({ browser, localOrigin, modeLabel, username, passw
           const dlg = document.querySelector(".ui-dialog-content");
           return dlg && dlg.textContent.includes("Troops from this city:") && dlg.querySelector('[data-unit_id="sword"]');
         })()`),
-      { label: "city report dialog rendered native troops" },
+      { label: "city report dialog rendered native troops after silent refresh" },
+    );
+
+    const postRefreshState = await page.evaluate(`({
+      refreshToken: localStorage.getItem("gt_refresh_token"),
+      loginModalOpen: Boolean(document.getElementById("gt-login-overlay")),
+    })`);
+    assert(
+      postRefreshState.refreshToken && postRefreshState.refreshToken !== initialRefreshToken,
+      `Expected gt_refresh_token to rotate after silent refresh (${modeLabel})`,
+    );
+    assert(
+      !postRefreshState.loginModalOpen,
+      `Login modal should not appear during silent refresh (${modeLabel})`,
     );
 
     // 6. Curator advisor gate E2E: inactive (fail-closed) -> active -> lapsed teardown

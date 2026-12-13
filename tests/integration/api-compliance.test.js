@@ -1,8 +1,16 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import request from "supertest";
+import jwt from "jsonwebtoken";
 import { createApp } from "../../server/index.js";
 import { getDb } from "../../server/db.js";
-import { registerUser, loginUser } from "../../server/auth.js";
+import {
+  registerUser,
+  hashRefreshToken,
+  REFRESH_INACTIVITY_MS,
+  REFRESH_MAX_LIFETIME_MS,
+  REFRESH_ROTATION_GRACE_MS,
+  MAX_SESSIONS_PER_USER,
+} from "../../server/auth.js";
 import {
   exportUserData,
   deleteUserData,
@@ -11,6 +19,7 @@ import {
   unsuppressPlayer,
   purgeWorld,
   purgeInactiveUsers,
+  wipeAllData,
 } from "../../server/privacyOps.js";
 import { CURRENT_POLICY_VERSION } from "../../shared/policy.js";
 import {
@@ -484,12 +493,261 @@ describe("Express + MongoDB integration: auth, consent, dedup, GDPR & security",
       expect(status.body.currentVersion).toBe(CURRENT_POLICY_VERSION);
     });
 
-    it("relays single-use login session token via POST/GET /api/auth/session/:sessionId", async () => {
+    it("relays single-use login session token and refreshToken via POST/GET /api/auth/session/:sessionId", async () => {
       await request(app).get("/api/auth/session/rel-1").expect(404);
-      await request(app).post("/api/auth/session/rel-1").send({ token: "jwt-123" }).expect(204);
+      await request(app)
+        .post("/api/auth/session/rel-1")
+        .send({ token: "jwt-123", refreshToken: "rt-123" })
+        .expect(204);
       const claimed = await request(app).get("/api/auth/session/rel-1").expect(200);
-      expect(claimed.body.token).toBe("jwt-123");
+      expect(claimed.body).toEqual({ token: "jwt-123", refreshToken: "rt-123" });
       await request(app).get("/api/auth/session/rel-1").expect(404);
+    });
+  });
+
+  describe("6. Refresh Tokens: Rotation, Sliding/Ceiling TTL, Concurrency Cap, Revocation & PrivacyOps", () => {
+    it("issues 1h access JWT + hashed refreshToken on login, rotates atomically, and slides expiresAt clamped at 365d ceiling", async () => {
+      const { user, token, refreshToken } = await createConsentedUser("ref_alice");
+      expect(typeof refreshToken).toBe("string");
+      expect(refreshToken.length).toBeGreaterThanOrEqual(32);
+
+      // Access token expires in 1h (3600s)
+      const decoded = /** @type {import("jsonwebtoken").JwtPayload} */ (jwt.decode(token));
+      expect(decoded.exp - decoded.iat).toBe(3600);
+
+      // DB stores ONLY SHA-256 hash, never plaintext
+      const db = getDb();
+      const stored = await db.collection("refreshTokens").findOne({ userId: user._id });
+      expect(stored.tokenHash).toBe(hashRefreshToken(refreshToken));
+      expect(stored.tokenHash).not.toBe(refreshToken);
+      expect(stored.previousTokenHash).toBeUndefined();
+      expect(stored.maxExpiresAt.getTime() - stored.createdAt.getTime()).toBe(
+        REFRESH_MAX_LIFETIME_MS,
+      );
+
+      // Move maxExpiresAt close to now + 10 days to prove sliding window clamps at maxExpiresAt
+      const nearCeiling = new Date(Date.now() + 10 * 86400_000);
+      await db.collection("refreshTokens").updateOne(
+        { _id: stored._id },
+        {
+          $set: {
+            expiresAt: new Date(Date.now() + 5 * 86400_000),
+            maxExpiresAt: nearCeiling,
+          },
+        },
+      );
+
+      const rotatedRes = await request(app)
+        .post("/api/auth/refresh")
+        .send({ refreshToken })
+        .expect(200);
+      expect(rotatedRes.body.token).toBeTruthy();
+      expect(rotatedRes.body.refreshToken).toBeTruthy();
+      expect(rotatedRes.body.refreshToken).not.toBe(refreshToken);
+
+      const afterRotate = await db.collection("refreshTokens").findOne({ _id: stored._id });
+      expect(afterRotate.tokenHash).toBe(hashRefreshToken(rotatedRes.body.refreshToken));
+      expect(afterRotate.previousTokenHash).toBe(hashRefreshToken(refreshToken));
+      expect(afterRotate.expiresAt.getTime()).toBe(nearCeiling.getTime());
+
+      // Newly minted access token works immediately on protected endpoints
+      await request(app)
+        .get("/api/reports/last?cityId=101&worldId=us145")
+        .set("Authorization", `Bearer ${rotatedRes.body.token}`)
+        .expect(200);
+    });
+
+    it("returns 409 within 10s grace window without revoking, and revokes entire family on replay after >10s", async () => {
+      const { user, refreshToken: rt1 } = await createConsentedUser("ref_grace");
+      const db = getDb();
+
+      const res2 = await request(app)
+        .post("/api/auth/refresh")
+        .send({ refreshToken: rt1 })
+        .expect(200);
+      const rt2 = res2.body.refreshToken;
+
+      // Replay rt1 within 10s grace window -> 409, session stays alive
+      await request(app).post("/api/auth/refresh").send({ refreshToken: rt1 }).expect(409);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(1);
+
+      // Slight Cloud Run NTP clock skew (rotatedAt 25ms ahead of now) -> still 409, NOT revoked
+      await db.collection("refreshTokens").updateOne(
+        { userId: user._id },
+        { $set: { rotatedAt: new Date(Date.now() + 25) } },
+      );
+      await request(app).post("/api/auth/refresh").send({ refreshToken: rt1 }).expect(409);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(1);
+
+      // Backdate rotatedAt past the 10s grace window -> replay rt1 revokes entire family (401)
+      await db.collection("refreshTokens").updateOne(
+        { userId: user._id },
+        { $set: { rotatedAt: new Date(Date.now() - REFRESH_ROTATION_GRACE_MS - 5000) } },
+      );
+
+      await request(app).post("/api/auth/refresh").send({ refreshToken: rt1 }).expect(401);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(0);
+
+      // Even rt2 is now invalid because the compromised family was deleted
+      await request(app).post("/api/auth/refresh").send({ refreshToken: rt2 }).expect(401);
+    });
+
+    it("rejects expired or ceiling-exceeded refresh tokens, revokes all sessions on ban (403), and allows refresh for unconsented users while keeping 428 on data routes", async () => {
+      const db = getDb();
+      const { user, refreshToken } = await createConsentedUser("ref_expiry");
+
+      // Expired sliding window -> 401 and deleted
+      await db.collection("refreshTokens").updateOne(
+        { userId: user._id },
+        { $set: { expiresAt: new Date(Date.now() - 1000) } },
+      );
+      await request(app).post("/api/auth/refresh").send({ refreshToken }).expect(401);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(0);
+
+      // Hard 365d ceiling exceeded even if expiresAt is still in the future -> 401 and deleted
+      const ceilingLogin = await request(app)
+        .post("/api/auth/login")
+        .send({ username: "ref_expiry", password: "Password123!" })
+        .expect(200);
+      await db.collection("refreshTokens").updateOne(
+        { userId: user._id },
+        {
+          $set: {
+            expiresAt: new Date(Date.now() + 30 * 86400_000),
+            maxExpiresAt: new Date(Date.now() - 1000),
+          },
+        },
+      );
+      await request(app)
+        .post("/api/auth/refresh")
+        .send({ refreshToken: ceilingLogin.body.refreshToken })
+        .expect(401);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(0);
+
+      // Deleted user account -> 401 and orphaned refreshToken cleaned up
+      const { user: ghostUser, refreshToken: ghostRt } = await createConsentedUser("ref_deleted");
+      await db.collection("users").deleteOne({ _id: ghostUser._id });
+      await request(app).post("/api/auth/refresh").send({ refreshToken: ghostRt }).expect(401);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: ghostUser._id })).toBe(
+        0,
+      );
+
+      // Banned user -> 403 and ALL active sessions revoked
+      const loginA = await request(app)
+        .post("/api/auth/login")
+        .send({ username: "ref_expiry", password: "Password123!" })
+        .expect(200);
+      const loginB = await request(app)
+        .post("/api/auth/login")
+        .send({ username: "ref_expiry", password: "Password123!" })
+        .expect(200);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(2);
+
+      await db
+        .collection("users")
+        .updateOne({ _id: user._id }, { $set: { bannedSince: new Date() } });
+
+      await request(app)
+        .post("/api/auth/refresh")
+        .send({ refreshToken: loginA.body.refreshToken })
+        .expect(403);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(0);
+      await request(app)
+        .post("/api/auth/refresh")
+        .send({ refreshToken: loginB.body.refreshToken })
+        .expect(401);
+
+      // Unconsented user can refresh (to reach POST /api/consent), while data routes remain 428
+      await registerUser("ref_unconsented", "Password123!");
+      const loginUnconsented = await request(app)
+        .post("/api/auth/login")
+        .send({ username: "ref_unconsented", password: "Password123!" })
+        .expect(200);
+
+      const refreshedUnconsented = await request(app)
+        .post("/api/auth/refresh")
+        .send({ refreshToken: loginUnconsented.body.refreshToken })
+        .expect(200);
+
+      await request(app)
+        .get("/api/reports/last?cityId=101&worldId=us145")
+        .set("Authorization", `Bearer ${refreshedUnconsented.body.token}`)
+        .expect(428);
+
+      await request(app)
+        .post("/api/consent")
+        .set("Authorization", `Bearer ${refreshedUnconsented.body.token}`)
+        .expect(200);
+    });
+
+    it("caps concurrent sessions per user at MAX_SESSIONS_PER_USER, rate-limits /api/auth/refresh, and cleans up refreshTokens in privacyOps", async () => {
+      const db = getDb();
+      const capApp = createApp({
+        loginRateLimit: { max: 100, windowMs: 60_000 },
+        refreshRateLimit: { max: 3, windowMs: 60_000 },
+      });
+
+      await registerUser("ref_cap", "Password123!");
+      const tokens = [];
+      for (let i = 0; i < MAX_SESSIONS_PER_USER + 3; i++) {
+        const res = await request(capApp)
+          .post("/api/auth/login")
+          .send({ username: "ref_cap", password: "Password123!" })
+          .expect(200);
+        tokens.push(res.body.refreshToken);
+      }
+
+      const user = await db.collection("users").findOne({ username: "ref_cap" });
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(
+        MAX_SESSIONS_PER_USER,
+      );
+
+      // Oldest token was evicted (401), newest still valid; rate limit hits 429 on 4th request
+      await request(capApp)
+        .post("/api/auth/refresh")
+        .set("X-Forwarded-For", "198.51.100.5")
+        .send({ refreshToken: tokens[0] })
+        .expect(401);
+      await request(capApp)
+        .post("/api/auth/refresh")
+        .set("X-Forwarded-For", "198.51.100.5")
+        .send({ refreshToken: tokens[tokens.length - 1] })
+        .expect(200);
+      await request(capApp)
+        .post("/api/auth/refresh")
+        .set("X-Forwarded-For", "198.51.100.5")
+        .send({ refreshToken: "nonexistent" })
+        .expect(401);
+      await request(capApp)
+        .post("/api/auth/refresh")
+        .set("X-Forwarded-For", "198.51.100.5")
+        .send({ refreshToken: "nonexistent" })
+        .expect(429);
+
+      // exportUserData omits tokenHash & previousTokenHash
+      const exported = await exportUserData(db, "ref_cap");
+      expect(exported.activeSessions).toHaveLength(MAX_SESSIONS_PER_USER);
+      for (const s of exported.activeSessions) {
+        expect(s.tokenHash).toBeUndefined();
+        expect(s.previousTokenHash).toBeUndefined();
+        expect(s.expiresAt).toBeInstanceOf(Date);
+        expect(s.maxExpiresAt.getTime() - s.createdAt.getTime()).toBe(REFRESH_MAX_LIFETIME_MS);
+        expect(s.expiresAt.getTime() - s.lastUsedAt.getTime()).toBeLessThanOrEqual(
+          REFRESH_INACTIVITY_MS + 1000,
+        );
+      }
+
+      // deleteUserData removes refreshTokens
+      const del = await deleteUserData(db, "ref_cap", { dryRun: false });
+      expect(del.counts.refreshTokens).toBe(MAX_SESSIONS_PER_USER);
+      expect(await db.collection("refreshTokens").countDocuments({ userId: user._id })).toBe(0);
+
+      // wipeAllData also wipes refreshTokens
+      await createConsentedUser("ref_wipe");
+      expect(await db.collection("refreshTokens").countDocuments({})).toBe(1);
+      const wipe = await wipeAllData(db, { dryRun: false });
+      expect(wipe.counts.refreshTokens).toBe(1);
+      expect(await db.collection("refreshTokens").countDocuments({})).toBe(0);
     });
   });
 });
