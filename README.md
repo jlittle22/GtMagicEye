@@ -315,6 +315,8 @@ still JS running in the user's own browser, inspectable via devtools regardless)
 
 ## API reference
 
+Canonical OpenAPI 3.1 contract: [`contracts/openapi.yaml`](./contracts/openapi.yaml) (verified against the live Express app by `tests/integration/openapi-contract.test.js`).
+
 | Method | Path                          | Auth         | Notes                                            |
 | ------ | ----------------------------- | ------------ | ------------------------------------------------- |
 | GET    | `/`                           | —            | Static landing page                                |
@@ -342,7 +344,8 @@ Environment variables (`.env`, see `.env.example`):
 | `MONGODB_URI`  | Atlas (or self-hosted) connection string                          |
 | `MONGODB_DB`   | Database name                                                     |
 | `JWT_SECRET`   | HMAC secret for signing/verifying auth tokens                     |
-| `PORT`         | HTTP port for the Express server (default `8080`)                 |
+| `PORT`               | HTTP port for the Express server (default `8080`)                                         |
+| `CORS_EXTRA_ORIGINS` | Optional comma-separated extra CORS origins for local dev (e.g. `http://localhost:3000`)  |
 
 Build-time config (`config.cjs`, not environment-driven — baked into the bundle at build time):
 

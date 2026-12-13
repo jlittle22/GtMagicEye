@@ -22,6 +22,40 @@ import {
 import { stripUndefined, stripSuppressedSupport } from "./ingestHelpers.js";
 
 export const GREPOLIS_CORS_ORIGIN = /^https:\/\/([a-z0-9-]+\.)+grepolis\.com$/i;
+export const GT_MAP_CORS_ORIGIN = "https://map.grasstouchers.gg";
+
+export const ALLOWED_CORS_ORIGINS = [
+  GREPOLIS_CORS_ORIGIN,
+  GT_MAP_CORS_ORIGIN,
+];
+
+/**
+ * Parses comma-separated extra CORS origins from `CORS_EXTRA_ORIGINS` (e.g.
+ * `http://localhost:3000` for local GT Map dev), trimming whitespace, stripping
+ * trailing slashes, and refusing wildcard `*`.
+ *
+ * @param {string | undefined} [raw]
+ * @returns {string[]}
+ */
+export function parseExtraCorsOrigins(raw = process.env.CORS_EXTRA_ORIGINS) {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  return raw
+    .split(",")
+    .map((entry) => entry.trim().replace(/\/+$/, ""))
+    .filter((entry) => Boolean(entry) && entry !== "*");
+}
+
+/**
+ * Builds the default CORS allowlist for `createApp()`: Grepolis game origins,
+ * GT Map production (`https://map.grasstouchers.gg`), plus any explicit dev
+ * origins configured in `CORS_EXTRA_ORIGINS`.
+ *
+ * @param {string | undefined} [extraOriginsRaw]
+ * @returns {Array<RegExp | string>}
+ */
+export function buildDefaultCorsOrigins(extraOriginsRaw = process.env.CORS_EXTRA_ORIGINS) {
+  return [...ALLOWED_CORS_ORIGINS, ...parseExtraCorsOrigins(extraOriginsRaw)];
+}
 
 async function loadSuppressedPlayers(docs) {
   const idsByWorld = new Map();
@@ -74,14 +108,14 @@ export const REPORT_DEDUPE_WINDOW_MS = 60 * 1000;
  * integration tests and probes can bind to ephemeral ports cleanly.
  *
  * @param {{
- *   corsOrigin?: RegExp | string | string[] | boolean,
+ *   corsOrigin?: RegExp | string | Array<RegExp | string> | boolean,
  *   loginRateLimit?: Record<string, any>,
  *   refreshRateLimit?: Record<string, any>,
  *   reportsRateLimit?: Record<string, any>,
  * }} [options]
  */
 export function createApp({
-  corsOrigin = GREPOLIS_CORS_ORIGIN,
+  corsOrigin = buildDefaultCorsOrigins(),
   loginRateLimit = {},
   refreshRateLimit = {},
   reportsRateLimit = {},

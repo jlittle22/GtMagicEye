@@ -1,0 +1,691 @@
+openapi: 3.1.0
+info:
+  title: Grass Touchers Magic Eye API
+  version: 1.1.0
+  description: >
+    Canonical provider HTTP and JWT authentication contract for the Grass
+    Touchers Magic Eye server (https://magiceye.grasstouchers.gg). Owned in
+    GrassTouchersUserscript/contracts/openapi.yaml and synced one-way into
+    consumers (e.g. GtMap) via expand-and-contract evolution.
+servers:
+  - url: https://magiceye.grasstouchers.gg
+    description: Production Magic Eye server
+  - url: https://grass-touchers-staging-543290570164.us-west1.run.app
+    description: Staging Magic Eye server
+  - url: http://localhost:8080
+    description: Local Magic Eye development server
+
+paths:
+  /api/policy/status:
+    get:
+      operationId: getPolicyStatus
+      summary: Public privacy policy version and optional upcoming material change notice
+      responses:
+        "200":
+          description: Active privacy policy metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyStatusResponse"
+
+  /api/auth/login:
+    post:
+      operationId: loginWithCredentials
+      summary: Exchange Magic Eye username and password for a 1-hour Bearer JWT and rotatable refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Issued Bearer JWT and opaque rotatable refresh token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          description: Missing username or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/refresh:
+    post:
+      operationId: refreshAuthSession
+      summary: Exchange a valid refresh token for a fresh 1-hour Bearer JWT and newly rotated refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Fresh Bearer JWT and rotated refresh token (sliding 90-day inactivity TTL, 365-day ceiling)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          description: Missing or non-string refreshToken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid, expired, revoked, or replayed refresh token (or deleted user)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned (all refresh sessions for the user are revoked)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Refresh token was rotated within the 10-second multi-tab grace window (safe to re-read storage and retry)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many refresh attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/session/{sessionId}:
+    post:
+      operationId: storeLoginSessionToken
+      summary: Store a single-use JWT (and optional refreshToken) under sessionId (called by Magic Eye /login page)
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionTokenRequest"
+      responses:
+        "204":
+          description: Session token data stored for single-use pickup (5-minute TTL)
+        "400":
+          description: Missing token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: consumeLoginSessionToken
+      summary: Poll and atomically consume the single-use JWT (and optional refreshToken) for a hosted /login?session={sessionId} flow
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Single-use token handoff ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "404":
+          description: Login not completed yet or session expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/consent:
+    post:
+      operationId: grantConsent
+      summary: Record GDPR privacy policy consent for CURRENT_POLICY_VERSION and reissue a fresh JWT
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Consent recorded (or already current) with fresh JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Failed to record consent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: withdrawConsent
+      summary: Withdraw GDPR privacy policy consent and reissue a fresh JWT with null consent claims
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Consent withdrawn with fresh JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentWithdrawResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Failed to withdraw consent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/reports:
+    post:
+      operationId: submitReports
+      summary: Submit one or more city troop reports with 60-second content dedup and GDPR Art. 21 suppression
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportPayload"
+      responses:
+        "204":
+          description: Reports accepted (new reports persisted and projections updated)
+        "400":
+          description: Invalid report payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportValidationErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before submitting reports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "429":
+          description: Too many reports submitted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Suppression check, dedup lookup, or persistence failed (fail-closed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/reports/last:
+    get:
+      operationId: getLastReport
+      summary: Timestamp of the authenticated user's most recent report for a city
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: cityId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: worldId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Last report timestamp (or null if none)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LastReportResponse"
+        "400":
+          description: Missing or invalid cityId/worldId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Lookup failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/reports/cityState:
+    get:
+      operationId: getCityState
+      summary: Latest native troop snapshot for a city reported by the authenticated user
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: cityId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: worldId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Latest native troop counts and freshness timestamp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CityStateResponse"
+        "400":
+          description: Missing or invalid cityId/worldId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Account banned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "428":
+          description: Privacy policy consent required before accessing authenticated data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentRequiredError"
+        "500":
+          description: Lookup failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+
+    ReportValidationErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          oneOf:
+            - type: string
+            - type: object
+
+    ConsentRequiredReason:
+      type: string
+      enum:
+        - initial_consent
+        - policy_updated
+
+    ConsentRequiredError:
+      type: object
+      required:
+        - error
+        - reason
+        - policyVersion
+      properties:
+        error:
+          type: string
+        reason:
+          $ref: "#/components/schemas/ConsentRequiredReason"
+        policyVersion:
+          type: string
+
+    UpcomingPolicyNotice:
+      type: object
+      required:
+        - version
+        - effectiveDate
+        - summary
+      properties:
+        version:
+          type: string
+        effectiveDate:
+          type: string
+        summary:
+          type: string
+
+    PolicyStatusResponse:
+      type: object
+      required:
+        - currentVersion
+        - upcomingNotice
+      properties:
+        currentVersion:
+          type: string
+        upcomingNotice:
+          oneOf:
+            - $ref: "#/components/schemas/UpcomingPolicyNotice"
+            - type: "null"
+
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+
+    SessionTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+        refreshToken:
+          type: string
+
+    TokenResponse:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+        refreshToken:
+          type: string
+
+    AuthTokensResponse:
+      type: object
+      required:
+        - token
+        - refreshToken
+      properties:
+        token:
+          type: string
+        refreshToken:
+          type: string
+
+    ConsentResponse:
+      type: object
+      required:
+        - consentedAt
+        - consentedPolicyVersion
+        - token
+      properties:
+        consentedAt:
+          type: string
+        consentedPolicyVersion:
+          type: string
+        token:
+          type: string
+
+    ConsentWithdrawResponse:
+      type: object
+      required:
+        - consentedAt
+        - consentedPolicyVersion
+        - token
+      properties:
+        consentedAt:
+          type: "null"
+        consentedPolicyVersion:
+          type: "null"
+        token:
+          type: string
+
+    TroopCounts:
+      type: object
+      additionalProperties:
+        type: integer
+
+    SupportDetail:
+      type: object
+      required:
+        - troops
+      properties:
+        supportId:
+          type: integer
+        originTownId:
+          type: integer
+        originTownName:
+          type: string
+        originX:
+          type: integer
+        originY:
+          type: integer
+        originPlayerId:
+          type: integer
+        originPlayerName:
+          type: string
+        troops:
+          $ref: "#/components/schemas/TroopCounts"
+
+    CityReport:
+      type: object
+      required:
+        - cityId
+        - worldId
+        - troops
+        - observedAt
+      properties:
+        cityId:
+          type: integer
+        cityName:
+          type: string
+        worldId:
+          type: string
+        playerId:
+          type: integer
+        playerName:
+          type: string
+        allianceId:
+          type: integer
+        x:
+          type: integer
+        y:
+          type: integer
+        troops:
+          $ref: "#/components/schemas/TroopCounts"
+        supportTroops:
+          $ref: "#/components/schemas/TroopCounts"
+        supportDetails:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupportDetail"
+        observedAt:
+          type: string
+
+    ReportPayload:
+      type: object
+      required:
+        - scriptVersion
+        - reports
+      properties:
+        scriptVersion:
+          type: string
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/CityReport"
+
+    LastReportResponse:
+      type: object
+      required:
+        - lastReportedAt
+      properties:
+        lastReportedAt:
+          type:
+            - string
+            - "null"
+
+    CityStateResponse:
+      type: object
+      required:
+        - troops
+        - lastReportedAt
+      properties:
+        troops:
+          oneOf:
+            - $ref: "#/components/schemas/TroopCounts"
+            - type: "null"
+        lastReportedAt:
+          type:
+            - string
+            - "null"
+
+    MagicEyeJwtClaims:
+      type: object
+      description: >
+        Decoded payload claims minted by Magic Eye's signUserToken() (HS256, 1h expiry).
+        The browser client decodes claims for display/UX only; Magic Eye remains the
+        sole JWT issuer and verifies signature + live DB ban/consent status on every call.
+      required:
+        - _id
+        - username
+        - approvedAt
+        - createdAt
+        - consentedAt
+        - consentedPolicyVersion
+      properties:
+        _id:
+          type: string
+        username:
+          type: string
+        approvedAt:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+        consentedAt:
+          type:
+            - string
+            - "null"
+        consentedPolicyVersion:
+          type:
+            - string
+            - "null"
+        iat:
+          type: integer
+        exp:
+          type: integer
